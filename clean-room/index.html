@@ -17,7 +17,7 @@
   html:lang(zh),html:lang(zh) body{--font-ui:"Noto Sans SC","Noto Sans TC","PingFang SC","Microsoft YaHei",system-ui,sans-serif}
   button,input,select{font-family:var(--font-ui)}
   .serif{font-family:var(--font-ui)}
-  #c{position:fixed;inset:0;display:block;cursor:none}
+  #c{width:100vw;height:100vh;position:fixed;inset:0;display:block;cursor:none}
   #vig{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse 75% 70% at 50% 50%,transparent 35%,rgba(0,0,0,.85) 100%)}
   #cursor{position:fixed;left:0;top:0;width:46px;height:46px;margin:-23px 0 0 -23px;border:2px solid rgba(255,236,200,.7);
     border-radius:50%;pointer-events:none;z-index:9;transition:width .12s,height .12s,margin .12s,border-color .12s,background .12s;box-shadow:0 0 14px rgba(255,220,150,.25)}
@@ -185,7 +185,7 @@ body.tutOn :is(#hint,#tasks,#pulse,#basinBtn){visibility:hidden}
 <div id="vig"></div>
 <div id="cursor" data-tip=""><span class="ic"></span></div>
 
-<div class="hud" id="title"><div class="k">한국 옛집 기억 정리</div><h1 class="serif">남겨진 방</h1><small>WASD 걷기 · 클릭 후 마우스로 둘러보기 · Esc 커서 해제 · 1~9 도구 선택</small></div>
+<div class="hud" id="title"><div class="k">한국 옛집 기억 정리</div><h1 class="serif">남겨진 방</h1><small>WASD 걷기 · 클릭 후 마우스로 둘러보기 · V 자유 커서 / Esc 커서 해제 · 1~9 도구 선택</small></div>
 <div class="hud" id="warm"><div class="row"><span>집의 온기</span><span class="pct serif" id="pct">0%</span></div><div class="gauge"><i id="gauge"></i></div></div>
 <div id="topBtns">
   <button id="setBtn" type="button">⚙ 설정</button>
@@ -250,6 +250,6 @@ body.tutOn :is(#hint,#tasks,#pulse,#basinBtn){visibility:hidden}
   <span style="display:inline-block;margin-top:10px;color:var(--gold);font-size:13px">클릭하면 처음부터 다시</span>
 </div></div>
 
-<script type="module" src="./main.js"></script>
+<script type="module" src="./main.js?v=carry4"></script>
 </body>
 </html>

@@ -37,7 +37,7 @@ camera.rotation.order = 'YXZ';
 scene.add(camera);
 const ambient = new THREE.AmbientLight(0xffe6c0, .02); scene.add(ambient);
 const hemi = new THREE.HemisphereLight(0xfff3d6, 0x8a6a44, .015); scene.add(hemi);
-let torchNear = 1, roomLight = 0, bounceRoom;
+let roomLight = 0, bounceRoom;
 const torch = new THREE.SpotLight(0xffe6cf, 28, 8, .55, .91, .78); camera.add(torch); scene.add(torch.target);
 // 간접광(GI) 흉내: 레퍼런스처럼 '튕겨 나온 빛'이 어둠을 채운다. ① 손전등이 비추는 자리에서 되튀는 빛 ② 창으로 든 빛이 바닥에서 되튀어 벽·천장을 물들이는 빛. G 키로 켜고 끈다
 const giTorch = new THREE.PointLight(0xffd6a0, 0, 4.5, 2), giSun = new THREE.PointLight(0xdcc9a8, 0, 6, 2); scene.add(giTorch, giSun);
@@ -297,6 +297,11 @@ addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 addEventListener('keydown', e => {
   if (demoOn) { if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') demoSkip(); return; }
   keys[keyName(e)] = true;
+  if(started && !modalOpen && !e.repeat && keyName(e)==='v'){
+    freeAim=!freeAim;
+    if(freeAim)releaseView();
+    tip(freeAim?'\uCEE4\uC11C ON':'\uCEE4\uC11C OFF',1200);
+  }
   if (started && !e.repeat && (e.key === 'g' || e.key === 'G' || e.key === 'ㅎ')) { giOn = !giOn; caption(giOn ? '간접광 켬 — 빛이 바닥·벽에서 튕겨 번진다 (G)' : '간접광 끔 (G)', 2200); }
   if (drag && !e.repeat && (e.key === 'r' || e.key === 'R' || e.key === 'ㄱ')) rotateHeld();
   if (started && !e.repeat && (e.key === 'l' || e.key === 'L' || e.key === 'ㅣ')) toggleTasks();
@@ -590,23 +595,30 @@ function holdFurniture(f,open=null) {
   const distance=Math.hypot(dx,dz);
   if(distance>3.4)return;
   drag={f,open,sx,sz,moved:false,distance,angle:Math.atan2(-dx,-dz)-yaw,
-        px:player.x,pz:player.z,initialYaw:yaw};
+        px:player.x,pz:player.z,initialYaw:yaw,mx:ptr.x,my:ptr.y,room:roomAt(sx,sz)};
 }
 function furnMove() {
   const f=drag.f, pos=f.group.position, gx=pos.x,gz=pos.z,gy=pos.y;
-  if(!drag.moved && Math.hypot(player.x-drag.px,player.z-drag.pz)<.01 && Math.abs(yaw-drag.initialYaw)<.008)return;
-  const room=roomAt(gx,gz)||f.room;
-  const a=yaw+drag.angle, distance=Math.min(drag.distance,1.65);
-  const nx=clamp(player.x-Math.sin(a)*distance,room.x0+f.hw+.01,room.x1-f.hw-.01);
-  const nz=clamp(player.z-Math.cos(a)*distance,room.z0+f.hd+.01,room.z1-f.hd-.01);
-  const hitsPlayer = (x, z) => player.x > x - f.hw - .12 && player.x < x + f.hw + .12 && player.z > z - f.hd - .12 && player.z < z + f.hd + .12;
+  const mx=lockedView()?0:(ptr.x-drag.mx)/innerHeight;
+  const my=lockedView()?0:(ptr.y-drag.my)/innerHeight;
+  if(!drag.moved && Math.hypot(mx,my)<.006 && Math.hypot(player.x-drag.px,player.z-drag.pz)<.01 && Math.abs(yaw-drag.initialYaw)<.008)return;
+  const room=drag.room;
+  if(roomAt(player.x,player.z)!==room || Math.hypot(gx-player.x,gz-player.z)>3.55){
+    drag=null;
+    return;
+  }
+  const a=yaw+drag.angle, distance=drag.distance;
+  const scale=2*Math.max(1.6,distance)*Math.tan(camera.fov*Math.PI/360);
+  const nx=clamp(player.x-Math.sin(a)*distance+scale*(mx*Math.cos(yaw)+my*Math.sin(yaw)),room.x0+f.hw+.04,room.x1-f.hw-.04);
+  const nz=clamp(player.z-Math.cos(a)*distance+scale*(my*Math.cos(yaw)-mx*Math.sin(yaw)),room.z0+f.hd+.04,room.z1-f.hd-.04);
+  const hitsPlayer=(x,z)=>Math.abs(player.x-x)<f.hw+R_PLAYER && Math.abs(player.z-z)<f.hd+R_PLAYER;
   const riders = [...W.junk.filter(j => !j.taken && j.mesh.position.y > .05 && Math.abs(j.mesh.position.x - gx) < f.hw + .05 && Math.abs(j.mesh.position.z - gz) < f.hd + .05).map(j => j.mesh), ...W.props.filter(p => p.mesh.position.y > .05 && Math.abs(p.mesh.position.x - gx) < f.hw + .05 && Math.abs(p.mesh.position.z - gz) < f.hd + .05).map(p => p.mesh), ...W.items.filter(i => i.detached && !i.taken && i.mesh.position.y > .05 && Math.abs(i.mesh.position.x - gx) < f.hw + .05 && Math.abs(i.mesh.position.z - gz) < f.hd + .05).map(i => i.mesh), ...W.basins.filter(b => b.mesh.position.y > .05 && Math.abs(b.mesh.position.x - gx) < f.hw && Math.abs(b.mesh.position.z - gz) < f.hd).map(b => b.mesh), ...W.furniture.filter(q => q !== f && !q.wall && q.group.position.y > .05 && Math.abs(q.group.position.x - gx) < f.hw + .05 && Math.abs(q.group.position.z - gz) < f.hd + .05).map(q => q.group)];
   // Sweep along both axes. Allow initially flush furniture to slide out of wall trim.
   const free=(x,z)=>!hitsPlayer(x,z) && !W.colliders.some(c=>{
     if(c===f.col||c.off)return false;
     const depth=(u,v)=>Math.max(0,Math.min(u+f.hw-c.x0,c.x1-u+f.hw,v+f.hd-c.z0,c.z1-v+f.hd));
     const next=depth(x,z);
-    return next>0 && next>=depth(pos.x,pos.z)-1e-7;
+    return next>0 && next>depth(pos.x,pos.z)+1e-7;
   });
   const steps=Math.max(1,Math.ceil(Math.hypot(nx-gx,nz-gz)/.025));
   for(let j=0;j<steps;j++){
@@ -614,7 +626,7 @@ function furnMove() {
     if(free(x,pos.z))pos.x=x;
     if(free(pos.x,z))pos.z=z;
   }
-  pos.y=0; f.col.off=false;
+  f.col.off=false;
   const dx = f.group.position.x - gx, dz = f.group.position.z - gz, dy = f.group.position.y - gy;
   if (dx || dz || dy) { riders.forEach(r => r.position.add(new THREE.Vector3(dx, dy, dz))); if (f.ao) { f.ao.position.set(f.group.position.x, .011, f.group.position.z); f.ao.visible = f.group.position.y < .05; } scrape(120); drag.moved = true; }
   f.col.x0 = f.group.position.x - f.hw; f.col.x1 = f.group.position.x + f.hw; f.col.z0 = f.group.position.z - f.hd; f.col.z1 = f.group.position.z + f.hd;
@@ -828,7 +840,13 @@ document.addEventListener('pointerlockchange',()=>{
   for(const c of W.cleanables)c.last=null;
 });
 addEventListener('resize',()=>{if(lockedView())centerAim()});
-addEventListener('blur',releaseView);
+function cancelHold(){
+  drag=null;
+  ptr.down=false;
+  cursorEl.classList.remove('down');
+}
+addEventListener('blur',()=>{cancelHold();releaseView()});
+canvas.addEventListener('pointercancel',cancelHold);
 document.addEventListener('mousemove',e=>{
   if(lockedView())turnView(e.movementX,e.movementY);
 });
@@ -1155,6 +1173,13 @@ function animateWorld(dt, now) {
   for (const it of W.items) if (it.lid) { it.lidAmt += ((it.opened ? 1 : 0) - it.lidAmt) * Math.min(1, dt * 5); it.lid.rotation.x = -it.lidAmt * 1.9; }
   for (const s of W.windows) s.group.position.copy(s.basePos).addScaledVector(s.slideVec, smoothAnim(s.room.open));
   const hereR = roomAt(player.x, player.z);
+  const depth=Math.min(player.x-hereR.x0,hereR.x1-player.x,player.z-hereR.z0,hereR.z1-player.z);
+  const blend=smooth(.04,1.35,depth);
+  W.keyRoom ??= hereR.isCourt ? W.rooms[0] : hereR;
+  W.keyAmt ??= 0;
+  const target=W.keyRoom===hereR && !hereR.isCourt ? blend : 0;
+  W.keyAmt+=clamp(target-W.keyAmt,-dt*2,dt*2);
+  if(!W.keyAmt && !hereR.isCourt) W.keyRoom=hereR;
   for (const r of W.rooms) {
     r.open += (r.openTarget - r.open) * Math.min(1, dt * .9);
     if(r.outsideG){
@@ -1169,22 +1194,23 @@ function animateWorld(dt, now) {
     r.lightAmt += ((r.lightOn ? 1 : 0) - r.lightAmt) * Math.min(1, dt * 2.6);
     r.sun.intensity = (.05 + smooth(0, 1, r.winSm) * .1 + smooth(0, 1, r.open) * .68) * L.sun;
     r.sun.color.copy(dawnSun);
-    if (r === hereR) { const L2 = W.sunLight; L2.position.copy(r.sun.position); L2.target.position.copy(r.sun.target.position); L2.intensity = r.sun.intensity; L2.color.copy(r.sun.color); }
+    if (r === hereR) { const L2 = W.sunLight; L2.position.copy(r.sun.position); L2.target.position.copy(r.sun.target.position); L2.intensity = r.sun.intensity * blend; L2.color.copy(r.sun.color); }
     r.paperMats[0].emissiveIntensity = (.015 + smooth(0, 1, r.winSm) * .05) * Math.min(1.3, L.sun + .3);
+    if(hereR.isCourt) W.sunLight.intensity=0;
     r.keyK = W.keyRoom === r ? (W.keyAmt ?? 0) : 0;
-    // 주광과 겹치는 보조광을 낮게 옮겨 바닥 반사를 만들고 그림자를 남긴다.
     r.fill.color.copy(r.bulbCol);
-    r.fill.position.y = r.bulbPos.y - .96 * r.keyK;
-    r.fill.distance = 6.5 - 2.6 * r.keyK;
-    r.fill.intensity = r.lightAmt * (6.4 - 5 * r.keyK) * L.fill * (r.id === 'bueok' ? 1.7 : 1);
+    r.fill.position.copy(r.bulbPos);
+    r.fill.distance = 8.5;
+    r.fill.intensity = r.lightAmt * (6.4*(r.id==='bueok'?1.7:1)-4*r.keyK) * L.fill;
     r.bulbMat.emissiveIntensity = r.lightAmt * 2.6;
     r.bulbMesh.visible = r.bulbInstalled;
     r.halo.visible = r.bulbInstalled; { const hd = r.halo.position.distanceTo(camera.position); r.halo.material.opacity = r.lightAmt * (.5 + .05 * Math.sin(now * .004 + r.cx)) * (.08 + .92 * smooth(1.2, 3.2, hd)); } // 전구 가까이서 올려다볼 때 하얗게 번져 화면을 덮지 않게
     if (r.shaftMats) { const k = (.022 + .095 * smooth(0, 1, r.open)) * (.88 + .12 * Math.sin(now * .0004 + r.cx)) * (1 - .45 * r.lightAmt); r.shaftMats.forEach((m, i) => { m.opacity = k * (i < 3 ? .5 : .22); }); }
     if (r.refl) {
-      r.refl.visible = !W.reflOff && r === hereR;
       const u = r.refl.material.uniforms.uStr;
-      u.value = r.refl.visible ? lerp(u.value, .12 + .22 * smooth(0,1,r.progSm) + .14 * r.lightAmt, 1-Math.exp(-dt*3)) : 0;
+      const strength=!W.reflOff && r===hereR ? blend*(.065+.09*smooth(0,1,r.progSm)+.055*r.lightAmt) : 0;
+      u.value=lerp(u.value,strength,1-Math.exp(-dt*6));
+      r.refl.visible=u.value>.002;
     }
     if (r.outsideMat) r.outsideMat.color.setScalar(lerp(.5, 1.05, Math.max(r.open, r.complete ? 1 : 0, smooth(0, 1, r.winSm) * .4)));
     if (r.memory && r.memory.revealed && !r.memory.taken) {
@@ -1204,25 +1230,20 @@ function updateLighting(now, dt) {
   ambient.intensity = (.035 + .03 * smooth(0, 1, pSm) + .07 * courtK + .05 * roomLight) * L.fill;
   hemi.intensity = (.05 + .04 * smooth(0, 1, pSm) + .17 * courtK + .09 * roomLight) * L.fill;
   scene.environmentIntensity = (.05 + .1 * smooth(0, 1, pSm) + .09 * roomLight + .09 * courtK);
-  // 주 전구(그림자 있음): 지금 있는 방의 전구로 옮기되, 옮길 땐 잠깐 꺼졌다 켜져서 튀지 않게
-  if (!W.keyRoom) W.keyRoom = r;
-  const depth = Math.min(player.x - r.x0, r.x1 - player.x, player.z - r.z0, r.z1 - player.z); // 문턱에서 왔다갔다 할 때 조명이 깜빡이지 않게: 새 방 안쪽으로 35cm 이상 들어와야 주 전구를 옮긴다
-  if (W.keyRoom !== r && r.bulbPos && depth > .35) { W.keyAmt = Math.max(0, (W.keyAmt ?? 0) - .12); if (W.keyAmt <= 0) { W.keyRoom = r; W.key.position.copy(r.bulbPos); } }
-  else if (W.keyRoom === r) { W.keyAmt = Math.min(1, (W.keyAmt ?? 0) + .08); W.key.position.copy(r.bulbPos); }
-  else { W.keyAmt = Math.min(1, (W.keyAmt ?? 0) + .08); W.key.position.copy(W.keyRoom.bulbPos); }
-  W.key.intensity = W.keyRoom.lightAmt * 5.5 * L.fill * (W.keyAmt ?? 0); W.key.color.copy(W.keyRoom.bulbCol);
-  // 손전등이 벽 가까이를 비추면 한 점이 하얗게 타 버리므로, 시선 앞쪽 방 벽까지의 거리에 따라 세기를 줄인다
-  let wallD = 9; { const fx = -Math.sin(yaw), fz = -Math.cos(yaw); if (!r.isCourt) { const tx = fx > .001 ? (r.x1 - player.x) / fx : fx < -.001 ? (r.x0 - player.x) / fx : 9, tz = fz > .001 ? (r.z1 - player.z) / fz : fz < -.001 ? (r.z0 - player.z) / fz : 9; wallD = Math.max(.3, Math.min(tx, tz, 9)); } }
-  torchNear = lerp(torchNear,.44 + .56 * smooth(.3, 1.8, wallD),1-Math.exp(-dt*5));
-  torch.intensity = 28 * torchNear * (1 - .82 * roomLight) * (1 - .8 * courtK) * L.torch;
+  if(W.keyRoom.bulbPos){
+    W.key.position.copy(W.keyRoom.bulbPos);
+    W.key.color.copy(W.keyRoom.bulbCol);
+  }
+  W.key.intensity=W.keyRoom.lightAmt*4*L.fill*W.keyAmt;
+  torch.intensity = 18 * (1 - .82 * roomLight) * (1 - .8 * courtK) * L.torch;
   if (ambGain) ambGain.gain.value = .22 + .3 * courtK;
   const courtWinOpen = Math.max(0, ...W.rooms.filter(x => x.id === 'bueok' || x.id === 'darak' || x.id === 'geonneon').map(x => x.open || 0));
   const courtVis = Math.max(courtK, courtWinOpen * .85);
   if (W.courtLight) { W.courtLight.intensity = lerp(38, 46, courtVis); W.courtFar.color.setScalar(lerp(.55, .5, courtVis)); }
   renderer.toneMappingExposure = L.exposure;
-  tmpC.copy(darkC).lerp(dawnC, .55 + .12 * smooth(0, 1, pSm) + .12 * r.lightAmt);
+  tmpC.copy(darkC).lerp(dawnC, .55 + .12 * smooth(0, 1, pSm) + .12 * roomLight);
   tmpC.lerp(courtSky, .75 * courtK);
-  tmpC.r += W.keyRoom.bulbCol.r * .05 * W.keyRoom.lightAmt * (1 - courtK); tmpC.g += W.keyRoom.bulbCol.g * .03 * W.keyRoom.lightAmt * (1 - courtK); // 켠 방의 공기에 전구색이 번진다
+  tmpC.r += W.keyRoom.bulbCol.r * .05 * roomLight * (1 - courtK); tmpC.g += W.keyRoom.bulbCol.g * .03 * roomLight * (1 - courtK); // 켠 방의 공기에 전구색이 번진다
   scene.fog.color.copy(tmpC); scene.background.copy(tmpC);
   scene.fog.density = lerp(lerp(.15, .105, smooth(0, 1, pSm)) * L.fog, .035, courtK);
   $('vig').style.opacity = String(.42 + .18 * (1 - smooth(0, 1, pSm)));
@@ -1397,6 +1418,7 @@ function playIntro(done) {
 }
 function enterGame() {
   if (blocked(player.x, player.z)) { const [sx, sz] = freeSpot(roomAt(player.x, player.z) || W.rooms[0]); player.set(sx, 1.5, sz); }
+  roomAt(player.x, player.z).visited=true;
   started = true; loadSfx().then(startAmbience); tutAuto(); queueEnding();
   if (TOUR) caption('구경 모드 — 일곱 칸 안채를 모두 걸어 볼 수 있다. 장지문은 이미 열려 있다. 마음껏 걸어 보자.', 6500);
 }
@@ -1645,7 +1667,7 @@ function jumpToStage(n) {
   renderBag();
   return r;
 }
-window.__game.piles = piles; __game.perf = PERF; __game.gi = () => ({ giOn, torch: giTorch.intensity, sun: giSun.intensity }); window.__game.furnOf = furnOfContainer; window.__game.drag = () => drag; window.__game.torchDbg = () => ({ i: torch.intensity, near: torchNear }); window.__game.surfaceAt = surfaceAt;
+window.__game.piles = piles; __game.perf = PERF; __game.gi = () => ({ giOn, torch: giTorch.intensity, sun: giSun.intensity }); window.__game.furnOf = furnOfContainer; window.__game.drag = () => drag; window.__game.torchDbg = () => ({ i: torch.intensity, near: 1 }); window.__game.surfaceAt = surfaceAt;
 window.__game.jumpToStage = jumpToStage;
 // 성능 측정 도구: 화면 주사율·창 크기와 무관하게 '한 프레임을 그리는 데 걸리는 시간'(GPU 완료까지)을 잰다
 window.__game.bench = (n = 30) => { const gl = renderer.getContext(); gl.finish(); const t0 = performance.now(); for (let i = 0; i < n; i++) composer.render(); gl.finish(); const ms = (performance.now() - t0) / n; const i = renderer.info; return { ms: +ms.toFixed(2), fps: +(1000 / ms).toFixed(0), calls: i.render.calls, tris: i.render.triangles, tex: i.memory.textures, geo: i.memory.geometries, px: [renderer.domElement.width, renderer.domElement.height] }; };
