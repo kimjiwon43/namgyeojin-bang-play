@@ -1183,9 +1183,9 @@ function animateWorld(dt, now) {
   for (const r of W.rooms) {
     r.open += (r.openTarget - r.open) * Math.min(1, dt * .9);
     if(r.outsideG){
-      const gap=smoothAnim(r.open);
-      r.outsideG.visible=r.windowMask.visible=gap>.002;
-      r.windowMask.scale.x=gap;
+      // The sashes sit on separate tracks in front of the wall. Let their
+      // opaque depth clip the full opening, including at oblique angles.
+      r.outsideG.visible=r.windowMask.visible=!!r.openTarget || r.open>.0001;
     }
     r.progSm += (r.prog - r.progSm) * Math.min(1, dt * 3);
     if (r.wallMat) { const k = smooth(0, 1, r.progSm); r.wallMat.color.setRGB(lerp(.74, 1.16, k), lerp(.69, 1.1, k), lerp(.62, 1.02, k)); }
