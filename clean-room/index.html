@@ -3,6 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="./app.webmanifest">
+<link rel="apple-touch-icon" href="./window192.png">
+<meta name="theme-color" content="#352419">
 <title>남겨진 방 — 어둠에서 밝은 집으로</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -179,7 +182,22 @@ body.tutOn :is(#hint,#tasks,#pulse,#basinBtn){visibility:hidden}
 }
 </style>
 <script type="importmap">{"imports":{"three":"../vendor/three.module.js","three/addons/":"../vendor/jsm/"}}</script>
-</head>
+<style>
+#c,#touchPads button{touch-action:none}
+#touchPads button{position:fixed;z-index:12;bottom:76px;right:15px;width:78px;height:78px;border-radius:50%;border:1px solid #e2ca9299;background:#24180899;color:#fff1ce;user-select:none;-webkit-user-select:none}
+#touchPads button:first-child{left:15px;right:auto}
+#touchPads button:last-child{bottom:160px;height:42px;border-radius:22px}
+body:has(#touchPads:not([hidden])) #basinBtn{bottom:160px;left:12px}
+body:has(#touchPads) #hint{display:none}
+body:has(#touchPads) #tasks{top:56px;bottom:auto;max-height:calc(100dvh - 266px);max-width:23vw;overflow:auto;pointer-events:auto;touch-action:pan-y}
+body:has(#touchPads) #tut{width:calc(100vw - 232px);max-height:46dvh;overflow:auto}
+@media(orientation:portrait){
+ body:has(#touchPads) #tut{width:92vw;bottom:214px}
+ body:has(#touchPads) #tasks{top:145px;max-width:48vw;max-height:23dvh}
+ body:has(#touchPads) #topBtns{display:flex;flex-wrap:wrap;max-width:94vw}
+}
+body:has(#touchPads) #tools{max-width:116vw;overflow-x:auto;justify-content:flex-start}
+</style></head>
 <body>
 <canvas id="c"></canvas>
 <div id="vig"></div>
@@ -215,6 +233,7 @@ body.tutOn :is(#hint,#tasks,#pulse,#basinBtn){visibility:hidden}
 <div id="pulse"></div>
 
 <div id="start"><div>
+<small style="display:block;color:#c9b99f;font-size:11px">3D &amp; Sound · VARCO (varco.ai) · Adapted for The Room Left Behind</small>
   <div style="letter-spacing:.4em;color:var(--gold);font-size:12px">한국 옛집 기억 정리</div>
   <h2 class="serif">남겨진 방</h2>
   <div class="pro serif" id="prologue"></div>
@@ -250,6 +269,36 @@ body.tutOn :is(#hint,#tasks,#pulse,#basinBtn){visibility:hidden}
   <span style="display:inline-block;margin-top:10px;color:var(--gold);font-size:13px">클릭하면 처음부터 다시</span>
 </div></div>
 
-<script type="module" src="./main.js?v=window5"></script>
+<script type="module">
+import('./main.js?v=touch1').catch(error => {
+  console.error('게임 초기화 실패', error);
+  const panel = document.createElement('div');
+  panel.setAttribute('role', 'alert');
+  panel.style.cssText = 'position:fixed;inset:0;z-index:1000000;display:grid;place-items:center;background:#100c08;color:#f3e7d3;padding:24px;text-align:center';
+  const card = document.createElement('div');
+  card.style.cssText = 'max-width:480px;line-height:1.7';
+  const title = document.createElement('h2');
+  title.textContent = '게임을 시작할 수 없어요';
+  const message = document.createElement('p');
+  const detail = String(error?.message || error);
+  message.textContent = /webgl|context/i.test(detail)
+    ? '3D 그래픽을 시작하지 못했어요. Chrome의 그래픽 가속 설정을 확인하고 브라우저를 다시 시작해 주세요.'
+    : '게임 파일을 초기화하는 중 오류가 발생했어요. 새로고침해 주세요.';
+  const retry = document.createElement('button');
+  retry.textContent = '다시 시도';
+  retry.style.cssText = 'padding:10px 24px;border:1px solid #e3b34e;border-radius:20px;background:transparent;color:#e3b34e;cursor:pointer';
+  retry.addEventListener('click', () => location.reload());
+  const info = document.createElement('details');
+  const summary = document.createElement('summary');
+  summary.textContent = '오류 정보';
+  const pre = document.createElement('pre');
+  pre.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;text-align:left';
+  pre.textContent = detail;
+  info.append(summary, pre);
+  card.append(title, message, retry, info);
+  panel.append(card);
+  document.body.append(panel);
+});
+</script>
 </body>
 </html>

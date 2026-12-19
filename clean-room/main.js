@@ -1,5 +1,8 @@
-import {buildLibrary} from './library.js';
-import {surfaceDust} from './surface-dust.js';
+import {packBits, unpackBits} from './save-bits.js';
+import {allRoomsLit} from './progress.js';
+import { loadProps } from './props.js';
+
+
 import * as THREE from 'three';
 import { LANG, setLang } from './lang.js';
 import { playPlanIntro } from './planintro.js';
@@ -10,21 +13,35 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+
+
 import { $, params, lerp, clamp, smooth, rr } from './textures.js';
 import { buildWorld, W } from './world.js';
 import { STORY } from './story.js';
 
 /* ============ 렌더러 / 후처리 ============ */
-const canvas = $('c');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+import {touchControls} from './touch.js';
+const mobile = matchMedia('(any-pointer: coarse)').matches || new URLSearchParams(location.search).has('touch');
+const pads = mobile ? touchControls(LANG,turnView,()=>{if(drag)rotateHeld()}) : null;
+let canvas = $('c');
+let renderer, cpuRender, gtao;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+} catch (error) {
+  console.warn('WebGL 초기화 실패', error);
+  const replacement = canvas.cloneNode(false);
+  canvas.replaceWith(replacement);
+  canvas = replacement;
+}
+if (renderer) {
+
+renderer.setPixelRatio(Math.min(devicePixelRatio, mobile ? 1 : 2));
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
+}
 const scene = new THREE.Scene();
 // 환경 반사(IBL): 따뜻한 실내 + 차가운 창빛이 칠기·놋·장판에 비치도록 아주 작은 방을 구워 쓴다
-{ const pm = new THREE.PMREMGenerator(renderer), es = new THREE.Scene();
+if (renderer) { const pm = new THREE.PMREMGenerator(renderer), es = new THREE.Scene();
   const room = new THREE.Mesh(new THREE.BoxGeometry(10, 5, 10), new THREE.MeshBasicMaterial({ color: 0x2a2018, side: THREE.BackSide })); room.position.y = 2.5; es.add(room);
   const pan = (w, h, col, p, ry) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide })); m.position.set(...p); m.rotation.y = ry; es.add(m); };
   pan(3, 1.6, new THREE.Color(0xffb870).multiplyScalar(6), [0, 4.9, 0], 0); es.children[1].rotation.x = Math.PI / 2;
@@ -66,13 +83,20 @@ function updateGI(r, dt) {
 
 let composer, bloom, filmPass;
 function resize() {
-  renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  if (renderer) renderer.setSize(innerWidth, innerHeight, false);
+  else {
+    const scale = Math.min(1,640/innerWidth,480/innerHeight);
+    canvas.width=Math.max(1,Math.round(innerWidth*scale));
+    canvas.height=Math.max(1,Math.round(innerHeight*scale));
+  }
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(innerWidth, innerHeight); }
 }
 addEventListener('resize', resize);
+if (renderer) {
 composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio(), { type: THREE.HalfFloatType, stencilBuffer: true, depthBuffer: true })); // 창밖 풍경을 창 구멍 안에만 그리기 위한 스텐실
 composer.addPass(new RenderPass(scene, camera));
-const gtao = new GTAOPass(scene, camera, innerWidth, innerHeight);
+gtao = new GTAOPass(scene, camera, innerWidth, innerHeight);
 { const gs = gtao.setSize.bind(gtao); gtao.setSize = (w, h) => gs(Math.max(2, Math.round(w * .6)), Math.max(2, Math.round(h * .6))); gtao.setSize(innerWidth, innerHeight); } // 차폐(AO)는 해상도가 낮아도 티가 거의 안 난다. 60% 해상도로 그려 비용을 줄인다
 gtao.updateGtaoMaterial({ radius: .55, distanceExponent: 1.4, thickness: 1.2, scale: 1.3, samples: 12 });
 gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
@@ -95,6 +119,13 @@ filmPass = new ShaderPass({
     gl_FragColor=vec4(c,1.);}`,
 });
 composer.addPass(filmPass); composer.addPass(new OutputPass());
+} else {
+  const { makeCpuRenderer } = await import('./cpu-renderer.js');
+  cpuRender = makeCpuRenderer(canvas,scene,camera);
+  W.reflOff=true;
+  $('setQual').disabled=true;
+  $('setQual').replaceChildren(new Option('CPU','auto'));
+}
 resize();
 
 /* ============ 월드 ============ */
@@ -107,115 +138,7 @@ W.doors.forEach(d => d.panels.forEach(p => p.g.userData.ref = { type: 'door', o:
 W.windows.forEach(s => s.group.userData.ref = { type: 'window', o: s });
 W.cleanables.forEach(c => c.mesh.userData.keep = true);
 
-/* 소품 GLB (VARCO 생성본이 assets/props/ 에 있으면 자동으로 교체) */
-(async function loadProps() {
-  let manifest; try { const r = await fetch('../assets/props/manifest.json'); if (!r.ok) return; manifest = await r.json(); } catch { return; }
-  const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
-  // VARCO 모델 재질이 metalness 1 로 나오는 경우가 있어, 환경 반사가 생기면 종이·나무가 하얗게 타 버린다. 금속 지도가 없는 것은 비금속으로 둔다
-  { const la = loader.loadAsync.bind(loader); loader.loadAsync = async (...q) => { const g = await la(...q); g.scene.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) if (m && m.isMeshStandardMaterial && !m.metalnessMap && m.metalness > .5) m.metalness = .08; }); return g; }; }
-  // 창호: VARCO 실사 격자창 모델로 교체 (먼지 오버레이·열고 닫기 로직은 그대로 둔다)
-  try {
-    const gs = await loader.loadAsync('../assets/props/sash_lattice.glb'), base = gs.scene;
-    const bb = new THREE.Box3().setFromObject(base), bs = bb.getSize(new THREE.Vector3()), bc = bb.getCenter(new THREE.Vector3());
-    const roomMat = new Map();
-    for (const w of W.windows) {
-      const par = w.cl.mesh.geometry.parameters, py = w.cl.mesh.position.y, inst = base.clone(true);
-      let pm = roomMat.get(w.room);
-      inst.traverse(o => {
-        if (!o.isMesh) return; o.castShadow = o.receiveShadow = true;
-        if (!pm) { pm = o.material.clone(); pm.metalness = 0; pm.metalnessMap = null; pm.roughnessMap = null; pm.roughness = .9; pm.emissive = new THREE.Color(0xb9b3a4); pm.emissiveMap = pm.map; pm.emissiveIntensity = .04; roomMat.set(w.room, pm); w.room.paperMats = [pm]; }
-        o.material = pm;
-      });
-      inst.position.set(-bc.x, -bc.y, -bc.z);
-      const pivot = new THREE.Group(); pivot.add(inst); pivot.scale.set(par.width / bs.x, par.height / bs.y, .55); pivot.position.set(0, py, 0);
-      for (const ch of [...w.group.children]) if (ch !== w.cl.mesh) ch.visible = false;
-      w.group.add(pivot); w.cl.mesh.position.z = bs.z * .5 * .55 + .004;
-    }
-  } catch (err) { console.warn('창호 모델 로드 실패, 기본 창호 유지', err); }
-  // 장지문: VARCO 실사 모델로 교체 (두 짝, 열고 닫기 로직은 그대로)
-  try {
-    const gd = await loader.loadAsync('../assets/props/shoji_door.glb'), base = gd.scene;
-    const bb = new THREE.Box3().setFromObject(base), bs = bb.getSize(new THREE.Vector3()), bc = bb.getCenter(new THREE.Vector3());
-    base.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.material.side = THREE.DoubleSide; o.material.emissive = new THREE.Color(0xb9b3a4); o.material.emissiveMap = o.material.map; o.material.emissiveIntensity = .03; } });
-    for (const d of W.doors) for (const pn of d.panels) {
-      const inst = base.clone(true); inst.position.set(-bc.x, -bc.y, -bc.z);
-      const sc = new THREE.Group(); sc.add(inst); sc.scale.set(.9 / bs.x, 2.1 / bs.y, .06 / bs.z);
-      const pivot = new THREE.Group(); pivot.add(sc); pivot.position.y = 1.05; if (d.axis === 'z') pivot.rotation.y = Math.PI / 2;
-      for (const ch of [...pn.g.children]) if (!ch.userData.ref) ch.visible = false;
-      pn.g.add(pivot);
-    }
-  } catch (err) { console.warn('장지문 모델 로드 실패, 기본 문 유지', err); }
-  await Promise.all(W.furniture.map(async f => {
-    if (f.kind==='bookshelf') {
-      for(const ch of [...f.group.children]) if(!ch.userData.keep) f.group.remove(ch);
-      buildLibrary(f);
-      surfaceDust(f,f.group,W.cleanables);
-      return;
-    }
-    const info = manifest[f.glb]; if (!info) return;
-    try {
-      const gltf = await loader.loadAsync(`../assets/props/${info.file}`);
-      const obj = gltf.scene; const box = new THREE.Box3().setFromObject(obj); const sz = box.getSize(new THREE.Vector3());
-      obj.scale.setScalar(Math.min(f.size[0] / sz.x, f.size[1] / sz.y, f.size[2] / sz.z));
-      const b2 = new THREE.Box3().setFromObject(obj); const c = b2.getCenter(new THREE.Vector3());
-      obj.position.set(-c.x, -b2.min.y, -c.z);
-      obj.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
-      for (const ch of [...f.group.children]) if (!ch.userData.keep) f.group.remove(ch);
-      f.group.add(obj);
-      surfaceDust(f,obj,W.cleanables);
-    } catch (e) { console.warn('GLB 실패', f.glb, e); }
-  }));
-  // 상 위의 찻잔·주전자·사발: 가구와 따로 움직이는 작은 물건
-  { const rc = new THREE.Raycaster(), topY = (x, z, f) => { rc.set(new THREE.Vector3(x, 2.2, z), new THREE.Vector3(0, -1, 0)); const h = rc.intersectObject(f.group, true).find(q => !(q.object.material && q.object.material.visible === false)); return h ? h.point.y : f.size[1]; };
-    const put = (fid, kind, dx, dz) => { const f = W.furniture.find(q => q.id === fid); if (!f) return; const x = f.group.position.x + dx, z = f.group.position.z + dz; const p = W.addProp(kind, x, z, Math.random() * 6); p.mesh.position.y = topY(x, z, f); };
-    put('soban', 'cup', -.12, -.1); put('soban', 'cup', -.05, .17);
-    put('table', 'cup', .0, .15); put('table', 'cup', .08, -.14); put('table', 'bowl', .3, .0);
-    // 부엌: 아궁이 위 긴 시렁 선반 그릇·주전자, 부뚜막 옆 장작 더미, 소쿠리·바가지
-    { const sy = [1.36, 1.92]; const pr = (k, x, y, z, r = Math.random() * 6) => { const p = W.addProp(k, x, z, r); p.mesh.position.y = y; return p; };
-      for (let i = 0; i < 3; i++) pr('bowl', 7.42, sy[0] + i * .055, 2.66);
-      for (let i = 0; i < 2; i++) pr('bowl', 7.74, sy[0] + i * .055, 2.66);
-      pr('bowl', 8.06, sy[0], 2.66); pr('bowl', 8.34, sy[0], 2.66);
-      pr('cup', 8.64, sy[0], 2.66); pr('cup', 8.86, sy[0], 2.66);
-      pr('teapot', 9.22, sy[0], 2.66, .4); pr('gourd', 9.62, sy[0], 2.66);
-      for (let i = 0; i < 3; i++) pr('bowl', 7.52, sy[1] + i * .055, 2.66);
-      pr('bowl', 7.92, sy[1], 2.66); pr('cup', 8.32, sy[1], 2.66); pr('cup', 8.56, sy[1], 2.66);
-      W.addProp('firewood', 7.45, 3.85, 1.57).mesh.position.y = 0; }
-    W.addProp('basket', 10.6, 6.3, 0).mesh.position.y = 0; W.addProp('gourd', 10.9, 6.0, 0).mesh.position.y = 0;
-    // 현관: 댓돌 위 고무신과 신발장 위 신발
-    if (W.entrance) { const e = W.entrance; W.addProp('shoe', e.x - .4, e.z + .02, .25).mesh.position.y = .2; W.addProp('shoe', e.x + .15, e.z - .05, -.2).mesh.position.y = .2; W.addProp('shoe', e.x + .1, e.z + .38, .1).mesh.position.y = .1; }
-    put('s_soban', 'cup', 0, 0); put('b_table', 'bowl', -.1, .05); put('b_table', 'cup', .15, -.1); }
-  // 마당 기와 담장 (VARCO 3D)
-  try {
-    const gltf = await loader.loadAsync('../assets/props/court_wall.glb'); const base = gltf.scene;
-    const bx = new THREE.Box3().setFromObject(base), sz = bx.getSize(new THREE.Vector3());
-    for (const seg of W.courtWalls) {
-      const n = Math.max(1, Math.round(seg.len / 2.6)), L = seg.len / n;
-      for (let i = 0; i < n; i++) {
-        const obj = base.clone(true); obj.scale.set(L / sz.x, 1.85 / sz.y, .42 / sz.z);
-        const b2 = new THREE.Box3().setFromObject(obj), c = b2.getCenter(new THREE.Vector3());
-        obj.position.set(-c.x, -b2.min.y, -c.z);
-        const holder = new THREE.Group(); holder.add(obj); holder.rotation.y = seg.face;
-        const along = (i - (n - 1) / 2) * L, horiz = Math.abs(Math.sin(seg.face)) > .5;
-        holder.position.set(seg.x + (horiz ? 0 : along), 0, seg.z + (horiz ? along : 0));
-        obj.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
-        scene.add(holder);
-      }
-    }
-  } catch (e) { W.courtWallFallback?.(); }
-  // 마당 살림 (VARCO 3D): 평상·장독대·지게 (감나무·우물·절구 제거)
-  await Promise.all([
-    { f: 'pyeongsang.glb', x: 4.6, z: 6.0, s: [1.21, 1.15, 1.7], ry: Math.PI / 2 },
-    { f: 'jangdok_cluster.glb', x: -4.55, y: .16, z: 6.5, s: [1.8, 1.8, 1.8], ry: 0 },
-    { f: 'jige.glb', x: 5.95, z: 6.2, s: [1.3, 1.3, 1.3], ry: -Math.PI / 2, rz: .1 },
-  ].map(async sp => {
-    try {
-      const o = (await loader.loadAsync('../assets/props/' + sp.f)).scene;
-      o.traverse(q => { if (q.isMesh) q.castShadow = q.receiveShadow = true; });
-      o.scale.set(...sp.s); o.rotation.z = sp.rz || 0;
-      const h = new THREE.Group(); h.add(o); h.position.set(sp.x, sp.y || 0, sp.z); h.rotation.y = sp.ry; scene.add(h);
-    } catch (e) { console.warn('마당 GLB 실패', sp.f, e); }
-  }));
-})();
+loadProps(scene);
 
 /* ============ 조명 설정 ============ */
 const LDEF = { exposure: .8, torch: 1, sun: .8, fill: .8, grain: .12, bloom: .6, fog: 1 };
@@ -330,7 +253,7 @@ function blocked(x, z) {
 let moved = false, stepTot = 0, bobK = 0;
 function movePlayer(dt) {
   moved = false;
-  let f = 0, s = 0; if (keys.w) f++; if (keys.s) f--; if (keys.d) s++; if (keys.a) s--;
+  let f = pads?.f || 0, s = pads?.s || 0; if (keys.w) f++; if (keys.s) f--; if (keys.d) s++; if (keys.a) s--;
   if (!f && !s) return; const sp = 2.1 * dt, l = Math.hypot(f, s);
   const dx = (-Math.sin(yaw) * f + Math.cos(yaw) * s) / l * sp, dz = (-Math.cos(yaw) * f - Math.sin(yaw) * s) / l * sp;
   const ox = player.x, oz = player.z;
@@ -892,7 +815,7 @@ canvas.addEventListener('pointerdown', e => {
   else if (ref.type === 'bulbCrate') takeBulbCrate();
   else if (ref.type === 'furn') { tutEvent('drag'); holdFurniture(ref.o); }
 });
-addEventListener('pointerup', e => { if(e.button > 0)return; ptr.down = false; if (drag && drag.o && !drag.moved) { if (drag.junk) takeJunk(drag.junk); else if (drag.basin) basinClick(drag.basin); else if (drag.item) { if (readyItem(drag.item)) takeItem(drag.item); else tip('먼저 먼지를 닦아야 가방에 넣을 수 있다 · 끌면 옮길 수 있다', 2000); } } if (drag && drag.open && Math.hypot(drag.f.group.position.x - drag.sx, drag.f.group.position.z - drag.sz) < .03) tryOpenContainer(drag.open); drag = null; cursorEl.classList.remove('down'); W.cleanables.forEach(c => { c.last = null; }); });
+addEventListener('pointerup', e => { if(e.target?.closest?.('#touchPads'))return; if(e.button > 0)return; ptr.down = false; if (drag && drag.o && !drag.moved) { if (drag.junk) takeJunk(drag.junk); else if (drag.basin) basinClick(drag.basin); else if (drag.item) { if (readyItem(drag.item)) takeItem(drag.item); else tip('먼저 먼지를 닦아야 가방에 넣을 수 있다 · 끌면 옮길 수 있다', 2000); } } if (drag && drag.open && Math.hypot(drag.f.group.position.x - drag.sx, drag.f.group.position.z - drag.sz) < .03) tryOpenContainer(drag.open); drag = null; cursorEl.classList.remove('down'); W.cleanables.forEach(c => { c.last = null; }); });
 
 /* ============ 방 · 할 일 ============ */
 W.rooms.forEach(r => {
@@ -1072,7 +995,7 @@ const FILM = [
 let endingTimer;
 function queueEnding() {
   clearTimeout(endingTimer);
-  const ready = () => W.rooms.every(r => r.bulbInstalled && r.lightOn);
+  const ready = () => allRoomsLit(W.rooms);
   if (ready()) endingTimer = setTimeout(() => {
     if (ready() && !ended) startMemoryFilm();
   }, 1800);
@@ -1240,13 +1163,14 @@ function updateLighting(now, dt) {
   const courtWinOpen = Math.max(0, ...W.rooms.filter(x => x.id === 'bueok' || x.id === 'darak' || x.id === 'geonneon').map(x => x.open || 0));
   const courtVis = Math.max(courtK, courtWinOpen * .85);
   if (W.courtLight) { W.courtLight.intensity = lerp(38, 46, courtVis); W.courtFar.color.setScalar(lerp(.55, .5, courtVis)); }
-  renderer.toneMappingExposure = L.exposure;
+  if(renderer) renderer.toneMappingExposure = L.exposure;
   tmpC.copy(darkC).lerp(dawnC, .55 + .12 * smooth(0, 1, pSm) + .12 * roomLight);
   tmpC.lerp(courtSky, .75 * courtK);
   tmpC.r += W.keyRoom.bulbCol.r * .05 * roomLight * (1 - courtK); tmpC.g += W.keyRoom.bulbCol.g * .03 * roomLight * (1 - courtK); // 켠 방의 공기에 전구색이 번진다
   scene.fog.color.copy(tmpC); scene.background.copy(tmpC);
   scene.fog.density = lerp(lerp(.15, .105, smooth(0, 1, pSm)) * L.fog, .035, courtK);
   $('vig').style.opacity = String(.42 + .18 * (1 - smooth(0, 1, pSm)));
+  if(!renderer) return;
   filmPass.uniforms.time.value = (now * .001) % 10; filmPass.uniforms.dark.value = .88 - .25 * r.lightAmt;
   filmPass.uniforms.grain.value = .08 * L.grain; filmPass.uniforms.vig.value = lerp(.95, .7, smooth(0, 1, pSm));
   bloom.strength = (.16 + .16 * r.lightAmt) * L.bloom;
@@ -1269,7 +1193,8 @@ function perfStep(rawDt, now) {
 function frame(now) {
   // 첫 RAF의 타임스탬프는 동기 로딩이 끝난 직후 기록한 last보다 앞설 수 있다.
   const elapsed = Math.max(0, (now - last) / 1000);
-  perfStep(elapsed, now);
+  pads?.show(canLook());
+  if(renderer) perfStep(elapsed, now);
   const rawDt = Math.min(.3, elapsed), dt = Math.min(.05, rawDt); last = now;
   W.uT.value = now / 1000; for (const f of W.fx) f(now / 1000, dt);
   if (started && !ended && !modalOpen) {
@@ -1330,8 +1255,9 @@ function frame(now) {
   updatePulse(r); if (mapOpen) drawMap();
   if (lockedView() && !canLook()) releaseView();
   introShot?.(camera);
-  composer.render();
-  if (photoReq) { photoReq = false; try { renderer.domElement.toBlob(b => { if (!b) return; const u = URL.createObjectURL(b), el = document.createElement('a'); el.href = u; el.download = `남겨진방_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.png`; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); tip('📷 사진을 저장했어요 (다운로드 폴더)', 2600); }, 'image/png'); } catch (err) { console.warn('사진 저장 실패', err); } }
+  if(renderer) composer.render();
+  else if(started || introShot || filmOpen) cpuRender(introShot ? 1 : Math.min(1.3,L.exposure*(.85+.35*(r.lightAmt||0)+.25*(r.open||0))));
+  if (photoReq) { photoReq = false; try { canvas.toBlob(b => { if (!b) return; const u = URL.createObjectURL(b), el = document.createElement('a'); el.href = u; el.download = `남겨진방_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.png`; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); tip('📷 사진을 저장했어요 (다운로드 폴더)', 2600); }, 'image/png'); } catch (err) { console.warn('사진 저장 실패', err); } }
   requestAnimationFrame(frame);
 }
 function updatePulse(r) {
@@ -1670,7 +1596,7 @@ function jumpToStage(n) {
 window.__game.piles = piles; __game.perf = PERF; __game.gi = () => ({ giOn, torch: giTorch.intensity, sun: giSun.intensity }); window.__game.furnOf = furnOfContainer; window.__game.drag = () => drag; window.__game.torchDbg = () => ({ i: torch.intensity, near: 1 }); window.__game.surfaceAt = surfaceAt;
 window.__game.jumpToStage = jumpToStage;
 // 성능 측정 도구: 화면 주사율·창 크기와 무관하게 '한 프레임을 그리는 데 걸리는 시간'(GPU 완료까지)을 잰다
-window.__game.bench = (n = 30) => { const gl = renderer.getContext(); gl.finish(); const t0 = performance.now(); for (let i = 0; i < n; i++) composer.render(); gl.finish(); const ms = (performance.now() - t0) / n; const i = renderer.info; return { ms: +ms.toFixed(2), fps: +(1000 / ms).toFixed(0), calls: i.render.calls, tris: i.render.triangles, tex: i.memory.textures, geo: i.memory.geometries, px: [renderer.domElement.width, renderer.domElement.height] }; };
+if(renderer) window.__game.bench = (n = 30) => { const gl = renderer.getContext(); gl.finish(); const t0 = performance.now(); for (let i = 0; i < n; i++) composer.render(); gl.finish(); const ms = (performance.now() - t0) / n; const i = renderer.info; return { ms: +ms.toFixed(2), fps: +(1000 / ms).toFixed(0), calls: i.render.calls, tris: i.render.triangles, tex: i.memory.textures, geo: i.memory.geometries, px: [renderer.domElement.width, renderer.domElement.height] }; };
 window.__game.spawnBasin = spawnBasin;
 window.__game.removeBasin = removeBasin;
 if (params.has('stage')) jumpToStage(+params.get('stage'));
@@ -1688,20 +1614,21 @@ if (params.has('lights')) window.__game.setLights(true);
   const SAVE_KEY = 'nb_save', G = window.__game;
   const volEl = $('setVol'), sensEl = $('setSens');
   // ----- 그래픽 품질: 자동(느리면 알아서 낮춤) / 낮음 / 보통 / 높음 -----
-  const QUAL = { low: { pr: .75, ao: false, bloom: false, refl: false }, mid: { pr: 1, ao: true, bloom: true, refl: false }, high: { pr: Math.min(devicePixelRatio, 2), ao: true, bloom: true, refl: true } };
+  const QUAL = { low: { pr: .75, ao: false, bloom: false, refl: false }, mid: { pr: 1, ao: true, bloom: true, refl: false }, high: { pr: Math.min(devicePixelRatio, mobile ? 1 : 2), ao: true, bloom: true, refl: true } };
   function applyQuality() {
+    if(!renderer) return;
     const q = QUAL[SET.q]; if (!q) { gtao.enabled = true; bloom.enabled = true; return; }   // 자동: 기본 상태에서 시작, PERF 가 필요할 때 낮춘다
     renderer.setPixelRatio(q.pr); resize(); gtao.enabled = q.ao; bloom.enabled = q.bloom; W.reflOff = !q.refl;
   }
   const qEl = $('setQual');
-  qEl.value = SET.q; qEl.addEventListener('change', () => { SET.q = qEl.value; PERF.level = 0; PERF.slow = 0; if (SET.q === 'auto') { renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); resize(); W.reflOff = false; } applyQuality(); saveSettings(); });
+  qEl.value = SET.q; qEl.addEventListener('change', () => { SET.q = qEl.value; PERF.level = 0; PERF.slow = 0; if (SET.q === 'auto') { renderer.setPixelRatio(Math.min(devicePixelRatio, mobile ? 1 : 2)); resize(); W.reflOff = false; } applyQuality(); saveSettings(); });
   applyQuality();
   volEl.value = SET.vol; sensEl.value = SET.sens; $('setVolV').textContent = Math.round(SET.vol * 100); $('setSensV').textContent = SET.sens.toFixed(1);
   volEl.addEventListener('input', () => { SET.vol = +volEl.value; $('setVolV').textContent = Math.round(SET.vol * 100); if (master) master.gain.value = .9 * SET.vol; saveSettings(); });
   sensEl.addEventListener('input', () => { SET.sens = +sensEl.value; $('setSensV').textContent = SET.sens.toFixed(1); saveSettings(); });
   $('setBtn').addEventListener('click', e => { e.stopPropagation(); $('lightPanel').classList.remove('show'); $('setPanel').classList.toggle('show'); });
   for (const id of ['setBtn', 'setPanel']) $(id).addEventListener('pointerdown', e => e.stopPropagation());
-  $('setLang').addEventListener('click', () => { setLang(LANG === 'ko' ? 'en' : LANG === 'en' ? 'zh' : 'ko'); location.href = location.pathname + '?noplan'; });
+  $('setLang').addEventListener('click', () => { const next=LANG === 'ko' ? 'en' : LANG === 'en' ? 'zh' : 'ko'; location.href = location.pathname + '?noplan' + (setLang(next) ? '' : '&lang='+next); });
   $('setFull').addEventListener('click', () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.(); });
   $('setStory')?.addEventListener('click', () => { $('setPanel').classList.remove('show'); playIntro(); });
   $('setNew').addEventListener('click', () => { if (confirm('저장된 진행을 지우고 처음부터 다시 시작할까요?')) { try { localStorage.removeItem(SAVE_KEY); } catch {} location.href = location.pathname + '?noplan'; } });
@@ -1710,8 +1637,6 @@ if (params.has('lights')) window.__game.setLights(true);
 
   // ----- 방 안 진행 (v2): 닦은 칸·치운 잡동사니·옮긴 가구·열린 서랍·잡은 벌레·위치 -----
   const bug0 = W.bugs.length;                       // 로드 직후 있던 벌레 수 (이후 생긴 바퀴는 저장하지 않는다)
-  const packBits = a => { const u = new Uint8Array(Math.ceil(a.length / 8)); a.forEach((v, i) => { if (v) u[i >> 3] |= 1 << (i & 7); }); let s = ''; u.forEach(b => { s += String.fromCharCode(b); }); return btoa(s); };
-  const unpackBits = (b64, n) => { const s = atob(b64), a = new Array(n).fill(false); for (let i = 0; i < n; i++) a[i] = !!(s.charCodeAt(i >> 3) & (1 << (i & 7))); return a; };
   const open = r => !r.complete;                    // 끝난 방은 solve() 로 복원하므로 방 안 상태는 안 저장
   const inRoomState = () => ({
     clean: W.cleanables.map((cl, i) => (cl.room && open(cl.room) && cl.done > 0) ? (cl.finished ? { i, f: 1, d: cl.done } : { i, b: packBits(cl.cleared) }) : null).filter(Boolean),

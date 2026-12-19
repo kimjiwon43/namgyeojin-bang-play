@@ -5,10 +5,16 @@ import { EN, PAT } from './lang_en.js';
 
 const HANGUL = /[가-힣]/;
 const q = new URLSearchParams(location.search).get('lang');
-if (q === 'en' || q === 'ko' || q === 'zh') localStorage.setItem('nb_lang', q);
+const supported = ['ko','en','zh'];
+export function setLang(l) {
+  try { localStorage.setItem('nb_lang',l); return true; } catch { return false; }
+}
+let saved;
+if (supported.includes(q)) { saved=q; setLang(q); }
+else { try { saved=localStorage.getItem('nb_lang'); } catch {} }
+
 const nav = (navigator.language || 'ko').toLowerCase();
-export const LANG = localStorage.getItem('nb_lang') || (nav.startsWith('ko') ? 'ko' : nav.startsWith('zh') ? 'zh' : 'en');
-export const setLang = (l) => { localStorage.setItem('nb_lang', l); };
+export const LANG = supported.includes(saved) ? saved : (nav.startsWith('ko') ? 'ko' : nav.startsWith('zh') ? 'zh' : 'en');
 document.documentElement.lang = LANG === 'zh' ? 'zh-Hans' : LANG;
 
 let D = EN, P = PAT;
@@ -52,7 +58,7 @@ if (LANG !== 'ko') {
     } else if (n.nodeType === 1) {
       for (const a of ['title', 'placeholder', 'aria-label']) {
         const v = n.getAttribute && n.getAttribute(a);
-        if (v && HANGUL.test(v)) n.setAttribute(a, tr(v));
+        if (v && HANGUL.test(v)) { const t=tr(v); if (t!==v) n.setAttribute(a,t); }
       }
       for (let c = n.firstChild; c; c = c.nextSibling) fixNode(c);
     }
