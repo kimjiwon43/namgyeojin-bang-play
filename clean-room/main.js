@@ -21,6 +21,7 @@ import { STORY } from './story.js';
 
 /* ============ 렌더러 / 후처리 ============ */
 import {touchControls} from './touch.js';
+import { LITE, lightPool, roomCull } from './lite.js';
 const mobile = matchMedia('(any-pointer: coarse)').matches || new URLSearchParams(location.search).has('touch');
 const pads = mobile ? touchControls(LANG,turnView,()=>{if(drag)rotateHeld()}) : null;
 let canvas = $('c');
@@ -36,7 +37,7 @@ try {
 if (renderer) {
 
 renderer.setPixelRatio(Math.min(devicePixelRatio, mobile ? 1 : 2));
-renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.enabled = !LITE; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 }
 const scene = new THREE.Scene();
@@ -81,6 +82,7 @@ function updateGI(r, dt) {
   giSun.intensity += (want - giSun.intensity) * Math.min(1, dt * 3);
 }
 
+const poolLights = LITE && renderer ? lightPool(scene, camera, 5) : null; let cullRooms = null;
 let composer, bloom, filmPass;
 function resize() {
   if (renderer) renderer.setSize(innerWidth, innerHeight, false);
@@ -273,23 +275,39 @@ function initAudio() {
   const mk = () => { const s = ac.createBufferSource(); s.buffer = buf; s.loop = true; return s; };
   const a = mk(); noiseFilter = ac.createBiquadFilter(); noiseFilter.type = 'bandpass'; noiseFilter.frequency.value = 2200; noiseFilter.Q.value = .7;
   noiseGain = ac.createGain(); noiseGain.gain.value = 0; a.connect(noiseFilter).connect(noiseGain).connect(master); a.start();
-  const b = mk(); const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 260; windGain = ac.createGain(); windGain.gain.value = .05; b.connect(lp).connect(windGain).connect(master); b.start();
+  const b = mk(); const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 260; windGain = ac.createGain(); windGain.gain.value = .05; b.connect(lp).connect(windGain).connect(master); b.start(); startBgm();
 }
 const sndFreq = { floor: 900, wood: 1500, glass: 4200, paper: 3000, web: 5200, cloth: 1200 };
 function tone(f, g = .15, dur = 1.6, type = 'sine') { if (!ac) return; const t = ac.currentTime, o = ac.createOscillator(), e = ac.createGain(); o.type = type; o.frequency.value = f; e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(g, t + .02); e.gain.exponentialRampToValueAtTime(.0008, t + dur); o.connect(e).connect(master); o.start(t); o.stop(t + dur + .1); }
 const chime = (f = 660) => { tone(f, .18); tone(f * 1.5, .1); tone(f * 2, .06); };
 function thump() { if (!ac) return; const t = ac.currentTime, o = ac.createOscillator(), e = ac.createGain(); o.frequency.setValueAtTime(160, t); o.frequency.exponentialRampToValueAtTime(40, t + .12); e.gain.setValueAtTime(.4, t); e.gain.exponentialRampToValueAtTime(.001, t + .15); o.connect(e).connect(master); o.start(t); o.stop(t + .2); }
 function chirp() { if (!ac) return; const t = ac.currentTime, o = ac.createOscillator(), e = ac.createGain(); o.type = 'sine'; const f = rr(2400, 3600); o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 1.5, t + .09); o.frequency.exponentialRampToValueAtTime(f * .9, t + .18); e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(.07, t + .03); e.gain.exponentialRampToValueAtTime(.0005, t + .22); o.connect(e).connect(master); o.start(t); o.stop(t + .25); }
-function scrape(ms = 400) { if (!ac) return; noiseFilter.frequency.value = 400; noiseGain.gain.value = .3; setTimeout(() => { noiseGain.gain.value = 0; }, ms); }
+function scrape(ms = 400) { if (!ac) return; if (ms >= 380 && playSfx('door_slide', .6)) return; noiseFilter.frequency.value = 400; noiseGain.gain.value = .3; setTimeout(() => { noiseGain.gain.value = 0; }, ms); }
 
 /* 합성 효과음 (WebAudio): 발소리 · 풀벌레/새 · 전구 딸깍 · 윙 소리 */
 /* VARCO Sound 로 만든 소리 파일 */
 const SFX = {}; let ambSrc = null, ambGain = null;
 async function loadSfx() {
-  if (!ac) return; for (const n of ['key_turn', 'gate_creak', 'lock_click', 'ambience']) { if (SFX[n]) continue; try { SFX[n] = await ac.decodeAudioData(await (await fetch(`../assets/sfx/${n}.wav`)).arrayBuffer()); } catch { /* 파일이 없으면 합성음으로 대신 */ } }
+  if (!ac) return; for (const n of ['key_turn', 'gate_creak', 'lock_click', 'ambience', 'step_wood1', 'step_wood2', 'broom', 'rag', 'duster', 'glass_wipe', 'spray', 'furniture_drag', 'door_slide', 'water', 'step_dirt1', 'step_dirt2']) { if (SFX[n]) continue; try { SFX[n] = await ac.decodeAudioData(await (await fetch(`../assets/sfx/${n}.wav`)).arrayBuffer()); } catch { /* 파일이 없으면 합성음으로 대신 */ } }
 }
 function playSfx(n, vol = .8, delay = 0) { if (!ac || !SFX[n]) return false; const src = ac.createBufferSource(), g = ac.createGain(); src.buffer = SFX[n]; g.gain.value = vol; src.connect(g).connect(master); src.start(ac.currentTime + delay); return true; }
 function startAmbience() { if (!ac || !SFX.ambience || ambSrc) return; ambSrc = ac.createBufferSource(); ambGain = ac.createGain(); ambSrc.buffer = SFX.ambience; ambSrc.loop = true; ambGain.gain.value = .0001; ambSrc.connect(ambGain).connect(master); ambSrc.start(); }
+// 문지르는 동안만 들리는 반복음. 파일이 아직 없으면 false 를 돌려 합성음이 대신한다
+const LOOPS = {}; let dragSndUntil = 0;
+const RUB = { floor: 'broom', wood: 'rag', cloth: 'rag', glass: 'glass_wipe', paper: 'duster', web: 'duster' };
+function loopVoices(name, vol) {
+  if (name && SFX[name] && !LOOPS[name]) { const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = SFX[name]; s.loop = true; g.gain.value = 0; s.connect(g).connect(master); s.start(); LOOPS[name] = g; }
+  for (const n in LOOPS) { const g = LOOPS[n].gain; g.value += ((n === name ? vol : 0) - g.value) * .22; }
+  return !!(name && LOOPS[name]);
+}
+/* 배경음악: 파일이 커서 통째로 풀지 않고 흘려 듣는다 */
+let bgm = null, bgmGain = null;
+function startBgm() {
+  if (bgm || !ac) return; bgm = new Audio('../assets/sfx/bgm.mp3'); bgm.loop = true; bgmGain = ac.createGain(); bgmGain.gain.value = 0;
+  ac.createMediaElementSource(bgm).connect(bgmGain).connect(master); bgm.play().catch(() => {});
+}
+document.addEventListener('visibilitychange', () => { if (!ac) return; if (document.hidden) { bgm?.pause(); ac.suspend(); } else { ac.resume(); bgm?.play().catch(() => {}); } });
+addEventListener('pointerup', () => { if (!ac) return; if (ac.state !== 'running') ac.resume(); if (bgm?.paused && !document.hidden) bgm.play().catch(() => {}); });
 let stepAcc = 0, stepAlt = 0;
 function noiseBurst(dur, f, q, g, type = 'bandpass', f2 = null) {
   if (!ac) return; const t = ac.currentTime, n = Math.floor(ac.sampleRate * dur), b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0);
@@ -299,6 +317,7 @@ function noiseBurst(dur, f, q, g, type = 'bandpass', f2 = null) {
 }
 function footstep() {
   if (!ac) return; stepAlt ^= 1; const court = courtK > .5;
+  if (playSfx((court ? 'step_dirt' : 'step_wood') + (stepAlt + 1), court ? .5 : .55)) return;
   noiseBurst(.11, court ? 700 : 260 + stepAlt * 40, 1.2, court ? .1 : .16, 'lowpass');
   if (!court) { tone(95 + stepAlt * 12, .1, .09, 'sine'); if (Math.random() < .3) noiseBurst(.05, 1800, 3, .04); }
 }
@@ -551,7 +570,7 @@ function furnMove() {
   }
   f.col.off=false;
   const dx = f.group.position.x - gx, dz = f.group.position.z - gz, dy = f.group.position.y - gy;
-  if (dx || dz || dy) { riders.forEach(r => r.position.add(new THREE.Vector3(dx, dy, dz))); if (f.ao) { f.ao.position.set(f.group.position.x, .011, f.group.position.z); f.ao.visible = f.group.position.y < .05; } scrape(120); drag.moved = true; }
+  if (dx || dz || dy) { riders.forEach(r => r.position.add(new THREE.Vector3(dx, dy, dz))); if (f.ao) { f.ao.position.set(f.group.position.x, .011, f.group.position.z); f.ao.visible = f.group.position.y < .05; } if (SFX.furniture_drag) dragSndUntil = performance.now() + 160; else scrape(120); drag.moved = true; }
   f.col.x0 = f.group.position.x - f.hw; f.col.x1 = f.group.position.x + f.hw; f.col.z0 = f.group.position.z - f.hd; f.col.z1 = f.group.position.z + f.hd;
   if (Math.hypot(f.group.position.x - f.home.x, f.group.position.z - f.home.z) > .55 && !f.moved) { f.moved = true; revealUnder(f); }
 }
@@ -593,7 +612,7 @@ function washRag(h) {
   if (rag.dirt < .06) { tip('걸레는 아직 깨끗하다', 1400); return; }
   b.murk = Math.min(1, b.murk + rag.dirt * .3); b.water.material.color.copy(waterC).lerp(murkC, b.murk);
   const p = b.mesh.position; for (let k = 0; k < 26; k++) emit(p.x + rr(-.15, .15), .12, p.z + rr(-.15, .15), rr(-.5, .5), rr(.6, 1.5), rr(-.5, .5), rr(.4, .8), [.62, .8, .9], .6);
-  rag.dirt = 0; if (ac) { noiseFilter.frequency.value = 1800; noiseGain.gain.value = .35; setTimeout(() => { noiseGain.gain.value = 0; }, 450); } tone(420, .06, .2, 'sine');
+  rag.dirt = 0; if (ac && !playSfx('water', .7)) { noiseFilter.frequency.value = 1800; noiseGain.gain.value = .35; setTimeout(() => { noiseGain.gain.value = 0; }, 450); } tone(420, .06, .2, 'sine');
   tip(b.murk > .7 ? '걸레를 빨았다. 물이 많이 탁해졌다' : '걸레를 빨았다. 물이 탁해졌다', 2000);
 }
 function basinClick(b) {
@@ -763,7 +782,9 @@ document.addEventListener('pointerlockchange',()=>{
   for(const c of W.cleanables)c.last=null;
 });
 addEventListener('resize',()=>{if(lockedView())centerAim()});
+let lookDrag=null;
 function cancelHold(){
+  lookDrag=null;
   drag=null;
   ptr.down=false;
   cursorEl.classList.remove('down');
@@ -776,6 +797,7 @@ document.addEventListener('mousemove',e=>{
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
 canvas.addEventListener('pointermove',e=>{
   if(lockedView())return;
+  if(lookDrag){if(e.pointerId===lookDrag.id){turnView((lookDrag.x-e.clientX)*1.6,(lookDrag.y-e.clientY)*1.6);lookDrag.x=e.clientX;lookDrag.y=e.clientY;}return;}
   if(e.buttons & 2){turnView(e.movementX,e.movementY);return;}
   setPtr(e);
   if(drag)dragStep();
@@ -795,7 +817,7 @@ canvas.addEventListener('pointerdown', e => {
   if (tool === 'pan') { collectPile(false); return; }
   if (tool === 'rag') { const bh = basinHit(); if (bh) { washRag(bh); return; } }
   if (tool !== 'hand') return;
-  const h = handPick(); if (!h) return; const { ref } = h; if (demoOn && ref.type !== 'furn') return;
+  const h = handPick(); if (!h) { if (e.pointerType === 'touch') lookDrag = { id: e.pointerId, x: e.clientX, y: e.clientY }; return; } const { ref } = h; if (demoOn && ref.type !== 'furn') return;
   if (ref.type === 'junk') { const p = floorPoint() || h.point; drag = { o: ref.o, ox: ref.o.mesh.position.x - p.x, oz: ref.o.mesh.position.z - p.z, sx: ref.o.mesh.position.x, sz: ref.o.mesh.position.z, moved: false, junk: ref.o }; }
   else if (ref.type === 'memory') takeMemory(ref.o);
   else if (ref.type === 'door') tryOpenDoor(ref.o);
@@ -815,7 +837,7 @@ canvas.addEventListener('pointerdown', e => {
   else if (ref.type === 'bulbCrate') takeBulbCrate();
   else if (ref.type === 'furn') { tutEvent('drag'); holdFurniture(ref.o); }
 });
-addEventListener('pointerup', e => { if(e.target?.closest?.('#touchPads'))return; if(e.button > 0)return; ptr.down = false; if (drag && drag.o && !drag.moved) { if (drag.junk) takeJunk(drag.junk); else if (drag.basin) basinClick(drag.basin); else if (drag.item) { if (readyItem(drag.item)) takeItem(drag.item); else tip('먼저 먼지를 닦아야 가방에 넣을 수 있다 · 끌면 옮길 수 있다', 2000); } } if (drag && drag.open && Math.hypot(drag.f.group.position.x - drag.sx, drag.f.group.position.z - drag.sz) < .03) tryOpenContainer(drag.open); drag = null; cursorEl.classList.remove('down'); W.cleanables.forEach(c => { c.last = null; }); });
+addEventListener('pointerup', e => { if(e.target?.closest?.('#touchPads'))return; if(e.button > 0)return; lookDrag = null; ptr.down = false; if (drag && drag.o && !drag.moved) { if (drag.junk) takeJunk(drag.junk); else if (drag.basin) basinClick(drag.basin); else if (drag.item) { if (readyItem(drag.item)) takeItem(drag.item); else tip('먼저 먼지를 닦아야 가방에 넣을 수 있다 · 끌면 옮길 수 있다', 2000); } } if (drag && drag.open && Math.hypot(drag.f.group.position.x - drag.sx, drag.f.group.position.z - drag.sz) < .03) tryOpenContainer(drag.open); drag = null; cursorEl.classList.remove('down'); W.cleanables.forEach(c => { c.last = null; }); });
 
 /* ============ 방 · 할 일 ============ */
 W.rooms.forEach(r => {
@@ -1240,7 +1262,14 @@ function frame(now) {
     }
   }
   cursorEl.classList.toggle('hot', !!hit);
-  if (noiseGain && ac) { const target = (ptr.down && tool === 'spray' && started && !modalOpen) ? (noiseFilter.frequency.value = 5200, .2) : (ptr.down && hit && tool !== 'hand' && tool !== 'swat' && tool !== 'tissue') ? clamp(ptr.speed / 40, 0, 1) * .28 : (drag ? noiseGain.gain.value * .9 : 0); noiseGain.gain.value += (target - noiseGain.gain.value) * .25; }
+  if (ac && noiseGain) {
+    const rub = ptr.down && hit?.cl && !['hand', 'swat', 'tissue', 'pan', 'spray'].includes(tool) && started && !modalOpen;
+    const name = ptr.down && tool === 'spray' && started && !modalOpen ? 'spray' : rub ? RUB[hit.cl.type] : now < dragSndUntil ? 'furniture_drag' : null;
+    const on = loopVoices(name, rub ? clamp(ptr.speed / 30, 0, 1) * .6 : .55);
+    if (bgmGain) bgmGain.gain.value += (.13 + .1 * gTotal - bgmGain.gain.value) * .01;
+    if (on) noiseGain.gain.value *= .75;
+  }
+  if (noiseGain && ac && !(LOOPS.spray && tool === 'spray') && !(hit?.cl && LOOPS[RUB[hit.cl.type]])) { const target = (ptr.down && tool === 'spray' && started && !modalOpen) ? (noiseFilter.frequency.value = 5200, .2) : (ptr.down && hit && tool !== 'hand' && tool !== 'swat' && tool !== 'tissue') ? clamp(ptr.speed / 40, 0, 1) * .28 : (drag ? noiseGain.gain.value * .9 : 0); noiseGain.gain.value += (target - noiseGain.gain.value) * .25; }
   ptr.speed *= .8;
   let any = false;
   for (const cl of W.cleanables) {
@@ -1255,6 +1284,7 @@ function frame(now) {
   updatePulse(r); if (mapOpen) drawMap();
   if (lockedView() && !canLook()) releaseView();
   introShot?.(camera);
+  poolLights?.(); if (LITE && renderer && started && !filmOpen) (cullRooms ||= roomCull(scene, W, player))();
   if(renderer) composer.render();
   else if(started || introShot || filmOpen) cpuRender(introShot ? 1 : Math.min(1.3,L.exposure*(.85+.35*(r.lightAmt||0)+.25*(r.open||0))));
   if (photoReq) { photoReq = false; try { canvas.toBlob(b => { if (!b) return; const u = URL.createObjectURL(b), el = document.createElement('a'); el.href = u; el.download = `남겨진방_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.png`; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); tip('📷 사진을 저장했어요 (다운로드 폴더)', 2600); }, 'image/png'); } catch (err) { console.warn('사진 저장 실패', err); } }
@@ -1510,6 +1540,15 @@ const TUT = [
   { ev: 'door', t: '장지문 열기', d: '조각을 집으면 장지문이 열려요. 손(1)으로 눌러 다음 방으로.' },
   { ev: 'map', t: '배치도', d: 'M 키로 집 전체 배치도를 볼 수 있어요. 길을 잃으면 열어 보세요.' },
 ];
+if (LITE) {   // 폰·패드에는 글쇠가 없으니 화면 단추 기준으로 안내한다
+  TUT[0].d = '왼쪽 ‘이동’ 단추를 누른 채 가고 싶은 쪽으로 밀어요. 손전등 불빛이 닿는 곳만 보여요.';
+  TUT[1].d = '오른쪽 ‘시점’ 단추를 누른 채 밀거나, 손 도구로 빈 곳을 끌어 둘러보세요.';
+  TUT[2].d = '아래 도구 칸을 눌러 골라요. 먼지털이를 들어 보세요.';
+  TUT[3].d = '거미줄·벽·가구를 손가락으로 문질러요. 잘 맞는 도구는 초록으로 깜박여요.';
+  TUT[4].d = '손 도구로 가구·잡동사니·세숫대야를 끌어 옮겨요. 끄는 동안 ‘회전’을 누르면 돌아가요. 옮기면 밑에 쌓인 먼지가 드러나요.';
+  TUT[7].d = '위의 ‘배치도’ 단추로 집 전체를 볼 수 있어요. 길을 잃으면 열어 보세요.';
+  document.querySelector('#title small').textContent = '이동·시점 단추로 걷고 둘러보기 · 도구를 고르고 손가락으로 문지르기';
+}
 let tutIdx = -1, tutLock = false;
 const tutEl = $('tut');
 let tutShown = -2;
@@ -1617,11 +1656,11 @@ if (params.has('lights')) window.__game.setLights(true);
   const QUAL = { low: { pr: .75, ao: false, bloom: false, refl: false }, mid: { pr: 1, ao: true, bloom: true, refl: false }, high: { pr: Math.min(devicePixelRatio, mobile ? 1 : 2), ao: true, bloom: true, refl: true } };
   function applyQuality() {
     if(!renderer) return;
-    const q = QUAL[SET.q]; if (!q) { gtao.enabled = true; bloom.enabled = true; return; }   // 자동: 기본 상태에서 시작, PERF 가 필요할 때 낮춘다
+    const q = QUAL[SET.q]; if (!q) { gtao.enabled = !LITE; bloom.enabled = !LITE; if (LITE) W.reflOff = true; return; }   // 자동: 기본 상태에서 시작, PERF 가 필요할 때 낮춘다
     renderer.setPixelRatio(q.pr); resize(); gtao.enabled = q.ao; bloom.enabled = q.bloom; W.reflOff = !q.refl;
   }
   const qEl = $('setQual');
-  qEl.value = SET.q; qEl.addEventListener('change', () => { SET.q = qEl.value; PERF.level = 0; PERF.slow = 0; if (SET.q === 'auto') { renderer.setPixelRatio(Math.min(devicePixelRatio, mobile ? 1 : 2)); resize(); W.reflOff = false; } applyQuality(); saveSettings(); });
+  qEl.value = SET.q; qEl.addEventListener('change', () => { SET.q = qEl.value; PERF.level = 0; PERF.slow = 0; if (SET.q === 'auto') { renderer.setPixelRatio(Math.min(devicePixelRatio, mobile ? 1 : 2)); resize(); W.reflOff = LITE; } applyQuality(); saveSettings(); });
   applyQuality();
   volEl.value = SET.vol; sensEl.value = SET.sens; $('setVolV').textContent = Math.round(SET.vol * 100); $('setSensV').textContent = SET.sens.toFixed(1);
   volEl.addEventListener('input', () => { SET.vol = +volEl.value; $('setVolV').textContent = Math.round(SET.vol * 100); if (master) master.gain.value = .9 * SET.vol; saveSettings(); });

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { assetUrl } from './lite.js';
 /* ============ 유틸 ============ */
 export function rng(seed){let s=seed>>>0;return()=>{s=(s+0x6D2B79F5)>>>0;let t=s;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296;};}
 export const R=rng(20261214);
@@ -177,7 +178,7 @@ function roughFrom(url,lo,hi){const c=document.createElement('canvas');c.width=c
   const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=16;
   const im=new Image();im.onload=()=>{x.drawImage(im,0,0,512,512);const d=x.getImageData(0,0,512,512),a=d.data;
     for(let i=0;i<a.length;i+=4){const l=(a[i]*.3+a[i+1]*.55+a[i+2]*.15)/255,r=Math.min(1,Math.max(0,hi-(hi-lo)*Math.pow(l,.8)));const v=Math.round(r*255);a[i]=a[i+1]=a[i+2]=v;a[i+3]=255;}
-    x.putImageData(d,0,0);t.needsUpdate=true;};im.src=url;return t;}
+    x.putImageData(d,0,0);t.needsUpdate=true;};im.src=assetUrl(url);return t;}
 const ROUGH={floor:[.28,.82],wall:[.78,1],hanji:[.85,1],wood:[.36,.9],maru:[.18,.7],ceil:[.7,1],wsoot:[.7,1],wpaper:[.85,1],wplank:[.75,1],fearth:[.85,1],fstone:[.45,.9]};
 for(const n of['floor','wall','hanji','wood','maru','ceil','wsoot','wpaper','wplank','fearth','fstone']){TEX[n]={map:fileTex(`./tex/${n}_albedo.jpg`),normal:fileTex(`./tex/${n}_normal.jpg`,{srgb:false}),rough:roughFrom(`./tex/${n}_albedo.jpg`,...ROUGH[n])};}
 
