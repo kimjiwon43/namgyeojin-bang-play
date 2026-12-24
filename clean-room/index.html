@@ -184,6 +184,8 @@ body.tutOn :is(#hint,#tasks,#pulse,#basinBtn){visibility:hidden}
 <script type="importmap">{"imports":{"three":"../vendor/three.module.js","three/addons/":"../vendor/jsm/"}}</script>
 <style>
 #c,#touchPads button{touch-action:none}
+/* CPU 로 그리는 기기: 화면 합성도 CPU 가 하므로 흐림·섞기·반복 깜빡임을 끈다 */
+.cpu *,.cpu *::before,.cpu *::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;mix-blend-mode:normal!important;animation-iteration-count:1!important}
 #c{height:100dvh}
 body{-webkit-touch-callout:none;overscroll-behavior:none}
 #touchPads button{position:fixed;z-index:12;bottom:76px;right:15px;width:78px;height:78px;border-radius:50%;border:1px solid #e2ca9299;background:#24180899;color:#fff1ce;user-select:none;-webkit-user-select:none}
@@ -280,7 +282,7 @@ body:has(#touchPads) #tools{max-width:116vw;overflow-x:auto;justify-content:flex
 </div></div>
 
 <script type="module">
-import('./main.js?v=cpu1').catch(error => {
+import('./main.js?v=cpu2').catch(error => {
   console.error('게임 초기화 실패', error);
   const panel = document.createElement('div');
   panel.setAttribute('role', 'alert');

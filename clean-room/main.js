@@ -133,6 +133,7 @@ composer.addPass(filmPass); composer.addPass(new OutputPass());
 } else {
   const { makeCpuRenderer } = await import('./cpu-renderer.js');
   cpuRender = makeCpuRenderer(canvas,scene,camera);
+  document.documentElement.classList.add('cpu');
   W.reflOff=true;
   $('setQual').disabled=true;
   $('setQual').replaceChildren(new Option('CPU','auto'));
