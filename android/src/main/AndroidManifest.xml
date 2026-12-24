@@ -1,0 +1,15 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 인터넷 권한이 없다: 게임 파일이 모두 앱 안에 있고 아무것도 보내지 않는다 -->
+    <uses-feature android:glEsVersion="0x00030000" android:required="false"/>
+    <application android:appCategory="game" android:label="@string/app" android:icon="@mipmap/icon"
+        android:theme="@style/Game" android:allowBackup="true" android:fullBackupContent="true"
+        android:dataExtractionRules="@xml/extraction" android:usesCleartextTraffic="false" android:hardwareAccelerated="true">
+        <activity android:name=".GameActivity" android:exported="true" android:launchMode="singleTask" android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden|navigation|fontScale">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

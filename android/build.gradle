@@ -1,0 +1,42 @@
+buildscript {
+    repositories { google(); mavenCentral() }
+    dependencies { classpath 'com.android.tools.build:gradle:9.4.1' }
+}
+apply plugin: 'com.android.application'
+
+// 게임 파일은 저장소의 웹 버전을 그대로 묶는다
+def stage = tasks.register('stageGame', Sync) {
+    from '..'
+    include 'clean-room/**', 'vendor/**', 'assets/sfx/**', 'assets/memory/**', 'assets/props-m/**', 'assets/props/manifest.json'
+    exclude 'clean-room/tex/**'
+    into layout.buildDirectory.dir('gameAssets')
+}
+android {
+    namespace = 'com.kimjiwon43.roomleftbehind'
+    compileSdk = 37
+    defaultConfig {
+        applicationId = 'com.kimjiwon43.roomleftbehind'
+        minSdk = 26
+        targetSdk = 37
+        versionCode = 1
+        versionName = '1.0.0'
+    }
+    androidResources { noCompress += ['mp3', 'glb'] }
+    // 서명 정보는 저장소에 두지 않고 환경 변수로만 받는다
+    def key = System.getenv('GAME_KEY')
+    if (key) {
+        signingConfigs { upload {
+            storeFile = file(key)
+            storePassword = new File(System.getenv('GAME_KEY_PASS')).text.trim()
+            keyAlias = 'upload'
+            keyPassword = storePassword
+        } }
+        buildTypes.release.signingConfig = signingConfigs.upload
+    }
+    sourceSets.main.assets.srcDir('build/gameAssets')
+    tasks.named('preBuild').configure { dependsOn stage }
+}
+dependencies {
+    implementation 'androidx.webkit:webkit:1.17.1'
+    implementation 'androidx.activity:activity:1.13.0'
+}
