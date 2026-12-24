@@ -21,12 +21,13 @@ import { STORY } from './story.js';
 
 /* ============ 렌더러 / 후처리 ============ */
 import {touchControls} from './touch.js';
-import { LITE, lightPool, roomCull } from './lite.js';
+import { LITE, CPU, lightPool, roomCull } from './lite.js';
 const mobile = matchMedia('(any-pointer: coarse)').matches || new URLSearchParams(location.search).has('touch');
 const pads = mobile ? touchControls(LANG,turnView,()=>{if(drag)rotateHeld()}) : null;
 let canvas = $('c');
 let renderer, cpuRender, gtao;
 try {
+  if (CPU) throw new Error('WebGL 을 쓸 수 없어 CPU 로 그립니다');
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 } catch (error) {
   console.warn('WebGL 초기화 실패', error);
@@ -84,10 +85,18 @@ function updateGI(r, dt) {
 
 const poolLights = LITE && renderer ? lightPool(scene, camera, 5) : null; let cullRooms = null;
 let composer, bloom, filmPass;
+let cpuScale = 1, cpuMs = 0, cpuHold = 0;
+// CPU 로 그릴 때: 한 장 그리는 시간을 보고 해상도를 맞춰 움직임이 끊기지 않게 한다
+function cpuDraw(bright) {
+  const t0 = performance.now(); cpuRender(bright); cpuMs += (performance.now() - t0 - cpuMs) * .12;
+  if (++cpuHold < 25) return;
+  const next = cpuMs > 30 ? Math.max(.5, cpuScale * .85) : cpuMs < 15 ? Math.min(1, cpuScale * 1.1) : cpuScale;
+  if (next !== cpuScale) { cpuScale = next; cpuHold = 0; resize(); }
+}
 function resize() {
   if (renderer) renderer.setSize(innerWidth, innerHeight, false);
   else {
-    const scale = Math.min(1,640/innerWidth,480/innerHeight);
+    const scale = Math.min(1,720/innerWidth,480/innerHeight) * cpuScale;
     canvas.width=Math.max(1,Math.round(innerWidth*scale));
     canvas.height=Math.max(1,Math.round(innerHeight*scale));
   }
@@ -1284,9 +1293,9 @@ function frame(now) {
   updatePulse(r); if (mapOpen) drawMap();
   if (lockedView() && !canLook()) releaseView();
   introShot?.(camera);
-  poolLights?.(); if (LITE && renderer && started && !filmOpen) (cullRooms ||= roomCull(scene, W, player))();
+  poolLights?.(); if ((cpuRender || LITE) && started && !filmOpen) (cullRooms ||= roomCull(scene, W, player))();
   if(renderer) composer.render();
-  else if(started || introShot || filmOpen) cpuRender(introShot ? 1 : Math.min(1.3,L.exposure*(.85+.35*(r.lightAmt||0)+.25*(r.open||0))));
+  else if(started || introShot || filmOpen) cpuDraw(introShot ? 1 : Math.min(1.3,L.exposure*(.85+.35*(r.lightAmt||0)+.25*(r.open||0))));
   if (photoReq) { photoReq = false; try { canvas.toBlob(b => { if (!b) return; const u = URL.createObjectURL(b), el = document.createElement('a'); el.href = u; el.download = `남겨진방_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.png`; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); tip('📷 사진을 저장했어요 (다운로드 폴더)', 2600); }, 'image/png'); } catch (err) { console.warn('사진 저장 실패', err); } }
   requestAnimationFrame(frame);
 }
@@ -1635,6 +1644,7 @@ function jumpToStage(n) {
 window.__game.piles = piles; __game.perf = PERF; __game.gi = () => ({ giOn, torch: giTorch.intensity, sun: giSun.intensity }); window.__game.furnOf = furnOfContainer; window.__game.drag = () => drag; window.__game.torchDbg = () => ({ i: torch.intensity, near: 1 }); window.__game.surfaceAt = surfaceAt;
 window.__game.jumpToStage = jumpToStage;
 // 성능 측정 도구: 화면 주사율·창 크기와 무관하게 '한 프레임을 그리는 데 걸리는 시간'(GPU 완료까지)을 잰다
+window.__game.cpu = () => cpuRender && { ms: +cpuMs.toFixed(1), scale: +cpuScale.toFixed(2), size: [canvas.width, canvas.height], run: cpuRender };
 if(renderer) window.__game.bench = (n = 30) => { const gl = renderer.getContext(); gl.finish(); const t0 = performance.now(); for (let i = 0; i < n; i++) composer.render(); gl.finish(); const ms = (performance.now() - t0) / n; const i = renderer.info; return { ms: +ms.toFixed(2), fps: +(1000 / ms).toFixed(0), calls: i.render.calls, tris: i.render.triangles, tex: i.memory.textures, geo: i.memory.geometries, px: [renderer.domElement.width, renderer.domElement.height] }; };
 window.__game.spawnBasin = spawnBasin;
 window.__game.removeBasin = removeBasin;

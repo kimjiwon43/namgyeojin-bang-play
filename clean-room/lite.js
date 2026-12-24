@@ -2,7 +2,9 @@
 import * as THREE from 'three';
 const q = new URLSearchParams(location.search);
 export const LITE = !q.has('full') && (q.has('touch') || matchMedia('(pointer: coarse)').matches);
-export const assetUrl = u => LITE ? u.replace('assets/props/', 'assets/props-m/').replace('./tex/', './tex-m/') : u;
+// WebGL 을 쓸 수 없으면(또는 ?cpu) cpu-renderer.js 가 그린다. 이때도 작은 모델·그림을 받는다.
+export const CPU = q.has('cpu') || (() => { try { const gl = document.createElement('canvas').getContext('webgl2'); gl?.getExtension('WEBGL_lose_context')?.loseContext(); return !gl; } catch { return true; } })();
+export const assetUrl = u => LITE || CPU ? u.replace('assets/props/', 'assets/props-m/').replace('./tex/', './tex-m/') : u;
 THREE.DefaultLoadingManager.setURLModifier(assetUrl);
 // 원래 조명은 게임 규칙이 값을 정하는 용도로만 두고, 실제 계산은 밝고 가까운 것만 옮겨 담은 조명 count 개가 한다
 export function lightPool(scene, camera, count) {
