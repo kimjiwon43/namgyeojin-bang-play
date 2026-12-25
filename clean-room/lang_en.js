@@ -257,6 +257,7 @@ export const EN = {
 "전구를 달아 밝히기": "Hang bulbs and light rooms",
 "방을 모두 닦으면 이야기 조각이 나타나고, 찾은 전구를 천장 소켓에 달면 방이 환해집니다. 일곱 칸을 밝혀 보세요.": "When a room is fully clean a story piece appears; hang a bulb in the ceiling socket and the room brightens. Try lighting all seven rooms.",
 "왼쪽 ‘이동’ 단추를 누른 채 가고 싶은 쪽으로 밀어요. 손전등 불빛이 닿는 곳만 보여요.": "Hold the Move button on the left and push toward where you want to go. Only what your flashlight reaches is visible.",
+"벽이나 빈 곳을 끌면 둘러볼 수 있어요 · Q / E 로도 돌아요": "Drag a wall or an empty spot to look around · Q / E also turn",
 "오른쪽 ‘시점’ 단추를 누른 채 밀거나, 손 도구로 빈 곳을 끌어 둘러보세요.": "Hold the Look button on the right and push, or drag an empty spot with the Hand tool.",
 "아래 도구 칸을 눌러 골라요. 먼지털이를 들어 보세요.": "Tap a tool below to pick it up. Try the duster.",
 "거미줄·벽·가구를 손가락으로 문질러요. 잘 맞는 도구는 초록으로 깜박여요.": "Rub webs, walls and furniture with your finger. The best tool blinks green.",

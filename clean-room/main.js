@@ -21,13 +21,14 @@ import { STORY } from './story.js';
 import { stats } from './stats.js?v=1';
 
 /* ============ 렌더러 / 후처리 ============ */
-import {touchControls} from './touch.js';
-import { LITE, lightPool, roomCull } from './lite.js';
+import {touchControls} from './touch.js?v=2';
+import { LITE, CPU, GFX_KEY, START_LEVEL, lightPool, roomCull } from './lite.js';
 const mobile = matchMedia('(any-pointer: coarse)').matches || new URLSearchParams(location.search).has('touch');
-const pads = mobile ? touchControls(LANG,turnView,()=>{if(drag)rotateHeld()}) : null;
+const pads = mobile ? touchControls(LANG,()=>{if(drag)rotateHeld()}) : null;
 let canvas = $('c');
 let renderer, cpuRender, gtao;
 try {
+  if (CPU) throw new Error('WebGL 을 쓸 수 없어 CPU 로 그립니다');
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 } catch (error) {
   console.warn('WebGL 초기화 실패', error);
@@ -36,7 +37,8 @@ try {
   canvas = replacement;
 }
 if (renderer) {
-
+// 그래픽 장치가 멈추면(메모리 부족 등) 저장한 자리에서 CPU 그리기로 이어 간다
+canvas.addEventListener('webglcontextlost', () => { try { if (sessionStorage.getItem('nb_gpu_lost')) return; sessionStorage.setItem('nb_gpu_lost', '1'); } catch { return; } setTimeout(() => location.reload(), 300); });
 renderer.setPixelRatio(Math.min(devicePixelRatio, mobile ? 1 : 2));
 renderer.shadowMap.enabled = !LITE; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -83,12 +85,20 @@ function updateGI(r, dt) {
   giSun.intensity += (want - giSun.intensity) * Math.min(1, dt * 3);
 }
 
-const poolLights = LITE && renderer ? lightPool(scene, camera, 5) : null; let cullRooms = null;
+let poolLights = LITE && renderer ? lightPool(scene, camera, 5) : null; let cullRooms = null;
 let composer, bloom, filmPass;
+let cpuScale = 1, cpuMs = 0, cpuHold = 0;
+// CPU 로 그릴 때: 한 장 그리는 시간을 보고 해상도를 맞춰 움직임이 끊기지 않게 한다
+function cpuDraw(bright) {
+  const t0 = performance.now(); cpuRender(bright); cpuMs += (performance.now() - t0 - cpuMs) * .12;
+  if (++cpuHold < 25) return;
+  const next = cpuMs > 30 ? Math.max(.5, cpuScale * .85) : cpuMs < 15 ? Math.min(1, cpuScale * 1.1) : cpuScale;
+  if (next !== cpuScale) { cpuScale = next; cpuHold = 0; resize(); }
+}
 function resize() {
   if (renderer) renderer.setSize(innerWidth, innerHeight, false);
   else {
-    const scale = Math.min(1,640/innerWidth,480/innerHeight);
+    const scale = Math.min(1,720/innerWidth,480/innerHeight) * cpuScale;
     canvas.width=Math.max(1,Math.round(innerWidth*scale));
     canvas.height=Math.max(1,Math.round(innerHeight*scale));
   }
@@ -125,6 +135,7 @@ composer.addPass(filmPass); composer.addPass(new OutputPass());
 } else {
   const { makeCpuRenderer } = await import('./cpu-renderer.js');
   cpuRender = makeCpuRenderer(canvas,scene,camera);
+  document.documentElement.classList.add('cpu');
   W.reflOff=true;
   $('setQual').disabled=true;
   $('setQual').replaceChildren(new Option('CPU','auto'));
@@ -225,7 +236,7 @@ addEventListener('keydown', e => {
   keys[keyName(e)] = true;
   if(started && !modalOpen && !e.repeat && keyName(e)==='v'){
     freeAim=!freeAim;
-    if(freeAim)releaseView();
+    if(freeAim)releaseView(); else lockFails=0;
     tip(freeAim?'\uCEE4\uC11C ON':'\uCEE4\uC11C OFF',1200);
   }
   if (started && !e.repeat && (e.key === 'g' || e.key === 'G' || e.key === 'ㅎ')) { giOn = !giOn; caption(giOn ? '간접광 켬 — 빛이 바닥·벽에서 튕겨 번진다 (G)' : '간접광 끔 (G)', 2200); }
@@ -234,12 +245,11 @@ addEventListener('keydown', e => {
   if (started && !e.repeat && (e.key === 'm' || e.key === 'M' || e.key === 'ㅡ')) toggleMap();
   if (started && !e.repeat && !modalOpen && (e.key === 'p' || e.key === 'P' || e.key === 'ㅔ')) photoReq = true; // 사진 모드: HUD 없는 화면을 PNG로 저장
   if (started && !e.repeat && (e.key === 'h' || e.key === 'H' || e.key === 'ㅗ' || e.code === 'KeyH')) tutToggle();
-  if (started && tutIdx >= 0 && !e.repeat && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) tutStep(e.key === 'ArrowLeft' ? -1 : 1);
   if (e.key === 'Escape' && mapOpen) toggleMap(false);
   const t = TOOLS.find(x => x.key === e.key); if (t && started) setTool(t.id);
   if (e.key === 'Escape') $('lightPanel').classList.remove('show');
 });
-addEventListener('keyup', e => { keys[keyName(e)] = false; });
+addEventListener('keyup', e => { if (e.key === 'Meta') for (const k in keys) keys[k] = false; keys[keyName(e)] = false; });
 function setPtr(e) {
   const px = ptr.x, py = ptr.y; ptr.x = e.clientX; ptr.y = e.clientY; ptr.ndcX = e.clientX / innerWidth * 2 - 1; ptr.ndcY = -(e.clientY / innerHeight * 2 - 1);
   ptr.speed = Math.hypot(ptr.x - px, ptr.y - py); cursorEl.style.transform = `translate(${ptr.x}px,${ptr.y}px)`;
@@ -286,7 +296,7 @@ function chirp() { if (!ac) return; const t = ac.currentTime, o = ac.createOscil
 function scrape(ms = 400) { if (!ac) return; if (ms >= 380 && playSfx('door_slide', .6)) return; noiseFilter.frequency.value = 400; noiseGain.gain.value = .3; setTimeout(() => { noiseGain.gain.value = 0; }, ms); }
 
 /* 합성 효과음 (WebAudio): 발소리 · 풀벌레/새 · 전구 딸깍 · 윙 소리 */
-/* VARCO Sound 로 만든 소리 파일 */
+/* 소리 파일: tools/make_sounds.py 가 수식으로 만든다 (외부 음원 없음) */
 const SFX = {}; let ambSrc = null, ambGain = null;
 async function loadSfx() {
   if (!ac) return; for (const n of ['key_turn', 'gate_creak', 'lock_click', 'ambience', 'step_wood1', 'step_wood2', 'broom', 'rag', 'duster', 'glass_wipe', 'spray', 'furniture_drag', 'door_slide', 'water', 'step_dirt1', 'step_dirt2']) { if (SFX[n]) continue; try { SFX[n] = await ac.decodeAudioData(await (await fetch(`../assets/sfx/${n}.wav`)).arrayBuffer()); } catch { /* 파일이 없으면 합성음으로 대신 */ } }
@@ -304,7 +314,7 @@ function loopVoices(name, vol) {
 /* 배경음악: 파일이 커서 통째로 풀지 않고 흘려 듣는다 */
 let bgm = null, bgmGain = null;
 function startBgm() {
-  if (bgm || !ac) return; bgm = new Audio('../assets/sfx/bgm.mp3'); bgm.loop = true; bgmGain = ac.createGain(); bgmGain.gain.value = 0;
+  if (bgm || !ac) return; bgm = new Audio('../assets/sfx/bgm.m4a'); bgm.loop = true; bgmGain = ac.createGain(); bgmGain.gain.value = 0;
   ac.createMediaElementSource(bgm).connect(bgmGain).connect(master); bgm.play().catch(() => {});
 }
 document.addEventListener('visibilitychange', () => { if (!ac) return; if (document.hidden) { bgm?.pause(); ac.suspend(); } else { ac.resume(); bgm?.play().catch(() => {}); } });
@@ -752,8 +762,15 @@ function takeItem(it) {
 /* ============ 포인터 ============ */
 // museum-guard first-person controls. Keep free cursor input for menus and touch.
 const lookLimit = 1.22;
-let freeAim = false;
-document.addEventListener('pointerlockerror',()=>{ freeAim=true; });
+let freeAim = false, lockFails = 0, edgeLook = 0;   // freeAim 은 V 로 직접 고른 자유 커서
+// 마우스 잠금은 Esc 직후나 다른 사이트에 끼운 창에서 거절될 수 있다. 다음 클릭에서 다시 시도하고, 두 번 거절되면 끌어서 둘러보게 둔다.
+let lockAsk = 0;
+function lockFailed(){ if(!lockAsk)return; lockAsk=0; lockFails++; if(lockFails===2)tip('벽이나 빈 곳을 끌면 둘러볼 수 있어요 · Q / E 로도 돌아요',4200); }
+document.addEventListener('pointerlockerror',lockFailed);
+function askLock(){
+  lockAsk=1;
+  try { Promise.resolve(canvas.requestPointerLock()).catch(lockFailed); } catch { lockFailed(); }
+}
 const lockedView = () => document.pointerLockElement === canvas;
 const canLook = () => started && !ended && !modalOpen && !filmOpen && !mapOpen && !demoOn;
 function centerAim() {
@@ -776,7 +793,7 @@ function releaseView(){
   if (lockedView()) document.exitPointerLock();
 }
 document.addEventListener('pointerlockchange',()=>{
-  if (lockedView()) { centerAim(); return; }
+  if (lockedView()) { lockAsk=0; lockFails=0; edgeLook=0; centerAim(); return; }
   ptr.down=false;
   drag=null;
   cursorEl.classList.remove('down');
@@ -798,16 +815,19 @@ document.addEventListener('mousemove',e=>{
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
 canvas.addEventListener('pointermove',e=>{
   if(lockedView())return;
-  if(lookDrag){if(e.pointerId===lookDrag.id){turnView((lookDrag.x-e.clientX)*1.6,(lookDrag.y-e.clientY)*1.6);lookDrag.x=e.clientX;lookDrag.y=e.clientY;}return;}
+  if(lookDrag){if(e.pointerId===lookDrag.id){turnView((e.clientX-lookDrag.x)*2.4,(e.clientY-lookDrag.y)*2.4);lookDrag.x=e.clientX;lookDrag.y=e.clientY;}return;}
   if(e.buttons & 2){turnView(e.movementX,e.movementY);return;}
   setPtr(e);
+  { const u=e.clientX/innerWidth; edgeLook = e.pointerType!=='mouse'||!e.isTrusted ? 0 : u<.05 ? -.8 : u>.95 ? .8 : 0; }
   if(drag)dragStep();
 });
+document.addEventListener('pointerleave',()=>{edgeLook=0});
+canvas.addEventListener('pointerleave',()=>{edgeLook=0});
 canvas.addEventListener('pointerdown', e => {
   if (!started || modalOpen || ended || filmOpen || e.button !== 0) return;
-  if (e.isTrusted && e.pointerType === 'mouse' && canLook() && !lockedView() && !freeAim && canvas.requestPointerLock && !window.__noPan) {
+  if (e.isTrusted && e.pointerType === 'mouse' && canLook() && !lockedView() && !freeAim && lockFails < 2 && canvas.requestPointerLock && !window.__noPan) {
     // The capture click should not move furniture or spend a consumable.
-    try { Promise.resolve(canvas.requestPointerLock()).catch(()=>{freeAim=true}); } catch {freeAim=true;}
+    askLock();
     return;
   }
   if (lockedView()) centerAim(); else setPtr(e);
@@ -818,7 +838,7 @@ canvas.addEventListener('pointerdown', e => {
   if (tool === 'pan') { collectPile(false); return; }
   if (tool === 'rag') { const bh = basinHit(); if (bh) { washRag(bh); return; } }
   if (tool !== 'hand') return;
-  const h = handPick(); if (!h) { if (e.pointerType === 'touch') lookDrag = { id: e.pointerId, x: e.clientX, y: e.clientY }; return; } const { ref } = h; if (demoOn && ref.type !== 'furn') return;
+  const h = handPick(); if (!h) { if (!lockedView()) lookDrag = { id: e.pointerId, x: e.clientX, y: e.clientY }; return; } const { ref } = h; if (demoOn && ref.type !== 'furn') return;
   if (ref.type === 'junk') { const p = floorPoint() || h.point; drag = { o: ref.o, ox: ref.o.mesh.position.x - p.x, oz: ref.o.mesh.position.z - p.z, sx: ref.o.mesh.position.x, sz: ref.o.mesh.position.z, moved: false, junk: ref.o }; }
   else if (ref.type === 'memory') takeMemory(ref.o);
   else if (ref.type === 'door') tryOpenDoor(ref.o);
@@ -1203,15 +1223,25 @@ function updateLighting(now, dt) {
 /* ============ 메인 루프 ============ */
 let last = performance.now(), gTotal = 0, frameN = 0;
 
-// 성능 자동 조절: 2초 평균이 느리면 반사(장판 거울)와 해상도를 단계적으로 낮춘다. 화면이 숨겨졌을 때(탭 전환)는 재지 않는다
-const PERF = { acc: 0, n: 0, t0: 0, level: 0, slow: 0 };
+// 성능 자동 조절: 0 단계는 원본 화질 그대로다. 2초 평균이 느릴 때만 한 단계씩 낮추고, 빠른 기기는 건드리지 않는다.
+// 1 바닥 반사 끔 · 2 차폐(AO) 끔 · 3 번짐 끔 + 1배 해상도 · 4 그림자 끔 + 가까운 조명 5개 + 보이는 방만 · 5 0.75배 · 6 0.5배
+const PERF = { acc: 0, n: 0, t0: 0, level: 0, from: 0 }, PERF_MAX = 6;
+const setRatio = r => { renderer.setPixelRatio(Math.min(renderer.getPixelRatio(), r)); resize(); };
+const PERF_STEP = [null,
+  () => { W.reflOff = true; }, () => { gtao.enabled = false; }, () => { bloom.enabled = false; setRatio(1); },
+  () => { renderer.shadowMap.enabled = false; scene.traverse(o => { if (o.isLight) o.castShadow = false; }); poolLights ||= lightPool(scene, camera, 5); },
+  () => setRatio(.75), () => setRatio(.5)];
+function perfTo(level) { while (PERF.level < Math.min(level, PERF_MAX)) PERF_STEP[++PERF.level](); }
 function perfStep(rawDt, now) {
-  if (params.has('noperf') || SET.q !== 'auto' || document.hidden || !started || rawDt > .5) { PERF.acc = PERF.n = 0; return; }
+  if (params.has('noperf') || SET.q !== 'auto' || document.hidden || !started || rawDt > 1) { PERF.acc = PERF.n = 0; PERF.t0 = now; return; }
+  if (!PERF.from) PERF.from = now;
+  if (now - PERF.from < 4000) { PERF.t0 = now; return; }   // 첫 몇 초는 셰이더 준비로 느리므로 재지 않는다
   PERF.acc += rawDt; PERF.n++;
-  if (now - PERF.t0 < 2500) return;
-  const fps = PERF.n / PERF.acc; PERF.t0 = now; PERF.acc = PERF.n = 0;
-  PERF.fps = fps;
-  if (fps < 22 && PERF.level < 2) { if (++PERF.slow >= 3) { PERF.slow = 0; PERF.level++; if (PERF.level === 1) W.reflOff = true; else { renderer.setPixelRatio(Math.min(renderer.getPixelRatio(), 1)); if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(innerWidth, innerHeight); } } } } else if (fps >= 22) PERF.slow = 0;
+  if (now - PERF.t0 < 2000) return;
+  const fps = PERF.n / PERF.acc; PERF.t0 = now; PERF.acc = PERF.n = 0; PERF.fps = fps;
+  if (fps >= 27 || PERF.level >= PERF_MAX) return;
+  perfTo(PERF.level + (fps < 14 ? 2 : 1)); PERF.t0 = now + 800;
+  try { localStorage.setItem(GFX_KEY, PERF.level); } catch {}
 }
 function frame(now) {
   // 첫 RAF의 타임스탬프는 동기 로딩이 끝난 직후 기록한 last보다 앞설 수 있다.
@@ -1223,7 +1253,9 @@ function frame(now) {
   if (started && !ended && !modalOpen) {
     for (let left = rawDt; left > 1e-4; left -= .05) movePlayer(Math.min(.05, left)); // 느린 화면에서도 걷는 속도는 그대로
     let vx = 0, vy = 0;
-    if ((keys.arrowleft && tutIdx < 0) || keys.q) vx -= 1; if ((keys.arrowright && tutIdx < 0) || keys.e) vx += 1; if (keys.arrowup) vy += 1; if (keys.arrowdown) vy -= 1;
+    if (keys.arrowleft || keys.q) vx -= 1; if (keys.arrowright || keys.e) vx += 1; if (keys.arrowup) vy += 1; if (keys.arrowdown) vy -= 1;
+    if (pads) { vx += pads.lx * 1.5; vy -= pads.ly * 1.6; }   // 폰: 시점 조이스틱
+    if (edgeLook && !vx && !drag && !ptr.down && canLook()) vx = edgeLook;   // 마우스를 붙잡지 못한 창: 커서를 화면 끝에 대면 돈다
     tutLook += Math.abs(vx) * 1.4 * dt; if (tutLook > .7) tutEvent('look');
     yaw -= vx * 1.4 * SET.sens * dt; pitch = clamp(pitch + vy * .7 * SET.sens * dt, -lookLimit, lookLimit);
   }
@@ -1285,9 +1317,9 @@ function frame(now) {
   updatePulse(r); if (mapOpen) drawMap();
   if (lockedView() && !canLook()) releaseView();
   introShot?.(camera);
-  poolLights?.(); if (LITE && renderer && started && !filmOpen) (cullRooms ||= roomCull(scene, W, player))();
+  poolLights?.(); if ((cpuRender || LITE || PERF.level >= 4) && started && !filmOpen) (cullRooms ||= roomCull(scene, W, player))();
   if(renderer) composer.render();
-  else if(started || introShot || filmOpen) cpuRender(introShot ? 1 : Math.min(1.3,L.exposure*(.85+.35*(r.lightAmt||0)+.25*(r.open||0))));
+  else if(started || introShot || filmOpen) cpuDraw(introShot ? 1 : Math.min(1.3,L.exposure*(.85+.35*(r.lightAmt||0)+.25*(r.open||0))));
   if (photoReq) { photoReq = false; try { canvas.toBlob(b => { if (!b) return; const u = URL.createObjectURL(b), el = document.createElement('a'); el.href = u; el.download = `남겨진방_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.png`; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); tip('📷 사진을 저장했어요 (다운로드 폴더)', 2600); }, 'image/png'); } catch (err) { console.warn('사진 저장 실패', err); } }
   requestAnimationFrame(frame);
 }
@@ -1595,7 +1627,7 @@ function freeSpot(r) {
   for (const [x, z] of cands) if (x > r.x0 + .45 && x < r.x1 - .45 && z > r.z0 + .45 && z < r.z1 - .45 && !blocked(x, z)) return [x, z];
   return [r.cx, r.zc];
 }
-window.__game = {
+window.__game = { gfx: () => ({ level: PERF.level, cpu: !!cpuRender, lite: LITE, pr: renderer?.getPixelRatio(), shadow: renderer?.shadowMap.enabled, ao: gtao?.enabled, bloom: bloom?.enabled, reflOff: !!W.reflOff, pool: !!poolLights }),
   runDemo, gtao,
   setMorn(v) { mornOverride = v; }, roach(x, z) { return W.addBug({ kind: 'roach', room: roomAt(player.x, player.z), pos: new THREE.Vector3(x, .012, z) }); },
   piles, bag, rag, W, player, camera, THREE, blocked, freeSpot, get tool() { return tool; }, setTool,
@@ -1636,6 +1668,7 @@ function jumpToStage(n) {
 window.__game.piles = piles; __game.perf = PERF; __game.gi = () => ({ giOn, torch: giTorch.intensity, sun: giSun.intensity }); window.__game.furnOf = furnOfContainer; window.__game.drag = () => drag; window.__game.torchDbg = () => ({ i: torch.intensity, near: 1 }); window.__game.surfaceAt = surfaceAt;
 window.__game.jumpToStage = jumpToStage;
 // 성능 측정 도구: 화면 주사율·창 크기와 무관하게 '한 프레임을 그리는 데 걸리는 시간'(GPU 완료까지)을 잰다
+window.__game.cpu = () => cpuRender && { ms: +cpuMs.toFixed(1), scale: +cpuScale.toFixed(2), size: [canvas.width, canvas.height], run: cpuRender };
 if(renderer) window.__game.bench = (n = 30) => { const gl = renderer.getContext(); gl.finish(); const t0 = performance.now(); for (let i = 0; i < n; i++) composer.render(); gl.finish(); const ms = (performance.now() - t0) / n; const i = renderer.info; return { ms: +ms.toFixed(2), fps: +(1000 / ms).toFixed(0), calls: i.render.calls, tris: i.render.triangles, tex: i.memory.textures, geo: i.memory.geometries, px: [renderer.domElement.width, renderer.domElement.height] }; };
 window.__game.spawnBasin = spawnBasin;
 window.__game.removeBasin = removeBasin;
@@ -1657,11 +1690,12 @@ if (params.has('lights')) window.__game.setLights(true);
   const QUAL = { low: { pr: .75, ao: false, bloom: false, refl: false }, mid: { pr: 1, ao: true, bloom: true, refl: false }, high: { pr: Math.min(devicePixelRatio, mobile ? 1 : 2), ao: true, bloom: true, refl: true } };
   function applyQuality() {
     if(!renderer) return;
-    const q = QUAL[SET.q]; if (!q) { gtao.enabled = !LITE; bloom.enabled = !LITE; if (LITE) W.reflOff = true; return; }   // 자동: 기본 상태에서 시작, PERF 가 필요할 때 낮춘다
+    const q = QUAL[SET.q]; if (!q) { gtao.enabled = !LITE; bloom.enabled = !LITE; if (LITE) W.reflOff = true; perfTo(LITE ? Math.max(4, START_LEVEL) : START_LEVEL); return; }   // 자동: 원본 화질에서 시작, PERF 가 필요할 때 낮춘다
     renderer.setPixelRatio(q.pr); resize(); gtao.enabled = q.ao; bloom.enabled = q.bloom; W.reflOff = !q.refl;
   }
   const qEl = $('setQual');
-  qEl.value = SET.q; qEl.addEventListener('change', () => { SET.q = qEl.value; PERF.level = 0; PERF.slow = 0; if (SET.q === 'auto') { renderer.setPixelRatio(Math.min(devicePixelRatio, mobile ? 1 : 2)); resize(); W.reflOff = LITE; } applyQuality(); saveSettings(); });
+  qEl.value = SET.q; qEl.addEventListener('change', () => { SET.q = qEl.value; saveSettings(); try { localStorage.removeItem(GFX_KEY); } catch {} if (PERF.level >= 4 && !LITE) { location.reload(); return; }   // 조명까지 줄인 뒤에는 처음부터 다시 켜야 원본 화질이 온전히 돌아온다
+    PERF.level = 0; PERF.from = 0; if (SET.q === 'auto') { renderer.setPixelRatio(Math.min(devicePixelRatio, mobile ? 1 : 2)); resize(); W.reflOff = LITE; } applyQuality(); saveSettings(); });
   applyQuality();
   volEl.value = SET.vol; sensEl.value = SET.sens; $('setVolV').textContent = Math.round(SET.vol * 100); $('setSensV').textContent = SET.sens.toFixed(1);
   volEl.addEventListener('input', () => { SET.vol = +volEl.value; $('setVolV').textContent = Math.round(SET.vol * 100); if (master) master.gain.value = .9 * SET.vol; saveSettings(); });
