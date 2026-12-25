@@ -21,7 +21,7 @@ import { STORY } from './story.js';
 
 /* ============ 렌더러 / 후처리 ============ */
 import {touchControls} from './touch.js';
-import { LITE, CPU, lightPool, roomCull } from './lite.js';
+import { LITE, CPU, GFX_KEY, START_LEVEL, lightPool, roomCull } from './lite.js';
 const mobile = matchMedia('(any-pointer: coarse)').matches || new URLSearchParams(location.search).has('touch');
 const pads = mobile ? touchControls(LANG,turnView,()=>{if(drag)rotateHeld()}) : null;
 let canvas = $('c');
@@ -36,7 +36,8 @@ try {
   canvas = replacement;
 }
 if (renderer) {
-
+// 그래픽 장치가 멈추면(메모리 부족 등) 저장한 자리에서 CPU 그리기로 이어 간다
+canvas.addEventListener('webglcontextlost', () => { try { if (sessionStorage.getItem('nb_gpu_lost')) return; sessionStorage.setItem('nb_gpu_lost', '1'); } catch { return; } setTimeout(() => location.reload(), 300); });
 renderer.setPixelRatio(Math.min(devicePixelRatio, mobile ? 1 : 2));
 renderer.shadowMap.enabled = !LITE; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -83,7 +84,7 @@ function updateGI(r, dt) {
   giSun.intensity += (want - giSun.intensity) * Math.min(1, dt * 3);
 }
 
-const poolLights = LITE && renderer ? lightPool(scene, camera, 5) : null; let cullRooms = null;
+let poolLights = LITE && renderer ? lightPool(scene, camera, 5) : null; let cullRooms = null;
 let composer, bloom, filmPass;
 let cpuScale = 1, cpuMs = 0, cpuHold = 0;
 // CPU 로 그릴 때: 한 장 그리는 시간을 보고 해상도를 맞춰 움직임이 끊기지 않게 한다
@@ -295,7 +296,7 @@ function chirp() { if (!ac) return; const t = ac.currentTime, o = ac.createOscil
 function scrape(ms = 400) { if (!ac) return; if (ms >= 380 && playSfx('door_slide', .6)) return; noiseFilter.frequency.value = 400; noiseGain.gain.value = .3; setTimeout(() => { noiseGain.gain.value = 0; }, ms); }
 
 /* 합성 효과음 (WebAudio): 발소리 · 풀벌레/새 · 전구 딸깍 · 윙 소리 */
-/* VARCO Sound 로 만든 소리 파일 */
+/* 소리 파일: tools/make_sounds.py 가 수식으로 만든다 (외부 음원 없음) */
 const SFX = {}; let ambSrc = null, ambGain = null;
 async function loadSfx() {
   if (!ac) return; for (const n of ['key_turn', 'gate_creak', 'lock_click', 'ambience', 'step_wood1', 'step_wood2', 'broom', 'rag', 'duster', 'glass_wipe', 'spray', 'furniture_drag', 'door_slide', 'water', 'step_dirt1', 'step_dirt2']) { if (SFX[n]) continue; try { SFX[n] = await ac.decodeAudioData(await (await fetch(`../assets/sfx/${n}.wav`)).arrayBuffer()); } catch { /* 파일이 없으면 합성음으로 대신 */ } }
@@ -313,7 +314,7 @@ function loopVoices(name, vol) {
 /* 배경음악: 파일이 커서 통째로 풀지 않고 흘려 듣는다 */
 let bgm = null, bgmGain = null;
 function startBgm() {
-  if (bgm || !ac) return; bgm = new Audio('../assets/sfx/bgm.mp3'); bgm.loop = true; bgmGain = ac.createGain(); bgmGain.gain.value = 0;
+  if (bgm || !ac) return; bgm = new Audio('../assets/sfx/bgm.m4a'); bgm.loop = true; bgmGain = ac.createGain(); bgmGain.gain.value = 0;
   ac.createMediaElementSource(bgm).connect(bgmGain).connect(master); bgm.play().catch(() => {});
 }
 document.addEventListener('visibilitychange', () => { if (!ac) return; if (document.hidden) { bgm?.pause(); ac.suspend(); } else { ac.resume(); bgm?.play().catch(() => {}); } });
@@ -1212,15 +1213,25 @@ function updateLighting(now, dt) {
 /* ============ 메인 루프 ============ */
 let last = performance.now(), gTotal = 0, frameN = 0;
 
-// 성능 자동 조절: 2초 평균이 느리면 반사(장판 거울)와 해상도를 단계적으로 낮춘다. 화면이 숨겨졌을 때(탭 전환)는 재지 않는다
-const PERF = { acc: 0, n: 0, t0: 0, level: 0, slow: 0 };
+// 성능 자동 조절: 0 단계는 원본 화질 그대로다. 2초 평균이 느릴 때만 한 단계씩 낮추고, 빠른 기기는 건드리지 않는다.
+// 1 바닥 반사 끔 · 2 차폐(AO) 끔 · 3 번짐 끔 + 1배 해상도 · 4 그림자 끔 + 가까운 조명 5개 + 보이는 방만 · 5 0.75배 · 6 0.5배
+const PERF = { acc: 0, n: 0, t0: 0, level: 0, from: 0 }, PERF_MAX = 6;
+const setRatio = r => { renderer.setPixelRatio(Math.min(renderer.getPixelRatio(), r)); resize(); };
+const PERF_STEP = [null,
+  () => { W.reflOff = true; }, () => { gtao.enabled = false; }, () => { bloom.enabled = false; setRatio(1); },
+  () => { renderer.shadowMap.enabled = false; scene.traverse(o => { if (o.isLight) o.castShadow = false; }); poolLights ||= lightPool(scene, camera, 5); },
+  () => setRatio(.75), () => setRatio(.5)];
+function perfTo(level) { while (PERF.level < Math.min(level, PERF_MAX)) PERF_STEP[++PERF.level](); }
 function perfStep(rawDt, now) {
-  if (params.has('noperf') || SET.q !== 'auto' || document.hidden || !started || rawDt > .5) { PERF.acc = PERF.n = 0; return; }
+  if (params.has('noperf') || SET.q !== 'auto' || document.hidden || !started || rawDt > 1) { PERF.acc = PERF.n = 0; PERF.t0 = now; return; }
+  if (!PERF.from) PERF.from = now;
+  if (now - PERF.from < 4000) { PERF.t0 = now; return; }   // 첫 몇 초는 셰이더 준비로 느리므로 재지 않는다
   PERF.acc += rawDt; PERF.n++;
-  if (now - PERF.t0 < 2500) return;
-  const fps = PERF.n / PERF.acc; PERF.t0 = now; PERF.acc = PERF.n = 0;
-  PERF.fps = fps;
-  if (fps < 22 && PERF.level < 2) { if (++PERF.slow >= 3) { PERF.slow = 0; PERF.level++; if (PERF.level === 1) W.reflOff = true; else { renderer.setPixelRatio(Math.min(renderer.getPixelRatio(), 1)); if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(innerWidth, innerHeight); } } } } else if (fps >= 22) PERF.slow = 0;
+  if (now - PERF.t0 < 2000) return;
+  const fps = PERF.n / PERF.acc; PERF.t0 = now; PERF.acc = PERF.n = 0; PERF.fps = fps;
+  if (fps >= 27 || PERF.level >= PERF_MAX) return;
+  perfTo(PERF.level + (fps < 14 ? 2 : 1)); PERF.t0 = now + 800;
+  try { localStorage.setItem(GFX_KEY, PERF.level); } catch {}
 }
 function frame(now) {
   // 첫 RAF의 타임스탬프는 동기 로딩이 끝난 직후 기록한 last보다 앞설 수 있다.
@@ -1294,7 +1305,7 @@ function frame(now) {
   updatePulse(r); if (mapOpen) drawMap();
   if (lockedView() && !canLook()) releaseView();
   introShot?.(camera);
-  poolLights?.(); if ((cpuRender || LITE) && started && !filmOpen) (cullRooms ||= roomCull(scene, W, player))();
+  poolLights?.(); if ((cpuRender || LITE || PERF.level >= 4) && started && !filmOpen) (cullRooms ||= roomCull(scene, W, player))();
   if(renderer) composer.render();
   else if(started || introShot || filmOpen) cpuDraw(introShot ? 1 : Math.min(1.3,L.exposure*(.85+.35*(r.lightAmt||0)+.25*(r.open||0))));
   if (photoReq) { photoReq = false; try { canvas.toBlob(b => { if (!b) return; const u = URL.createObjectURL(b), el = document.createElement('a'); el.href = u; el.download = `남겨진방_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.png`; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); tip('📷 사진을 저장했어요 (다운로드 폴더)', 2600); }, 'image/png'); } catch (err) { console.warn('사진 저장 실패', err); } }
@@ -1604,7 +1615,7 @@ function freeSpot(r) {
   for (const [x, z] of cands) if (x > r.x0 + .45 && x < r.x1 - .45 && z > r.z0 + .45 && z < r.z1 - .45 && !blocked(x, z)) return [x, z];
   return [r.cx, r.zc];
 }
-window.__game = {
+window.__game = { gfx: () => ({ level: PERF.level, cpu: !!cpuRender, lite: LITE, pr: renderer?.getPixelRatio(), shadow: renderer?.shadowMap.enabled, ao: gtao?.enabled, bloom: bloom?.enabled, reflOff: !!W.reflOff, pool: !!poolLights }),
   runDemo, gtao,
   setMorn(v) { mornOverride = v; }, roach(x, z) { return W.addBug({ kind: 'roach', room: roomAt(player.x, player.z), pos: new THREE.Vector3(x, .012, z) }); },
   piles, bag, rag, W, player, camera, THREE, blocked, freeSpot, get tool() { return tool; }, setTool,
@@ -1667,11 +1678,12 @@ if (params.has('lights')) window.__game.setLights(true);
   const QUAL = { low: { pr: .75, ao: false, bloom: false, refl: false }, mid: { pr: 1, ao: true, bloom: true, refl: false }, high: { pr: Math.min(devicePixelRatio, mobile ? 1 : 2), ao: true, bloom: true, refl: true } };
   function applyQuality() {
     if(!renderer) return;
-    const q = QUAL[SET.q]; if (!q) { gtao.enabled = !LITE; bloom.enabled = !LITE; if (LITE) W.reflOff = true; return; }   // 자동: 기본 상태에서 시작, PERF 가 필요할 때 낮춘다
+    const q = QUAL[SET.q]; if (!q) { gtao.enabled = !LITE; bloom.enabled = !LITE; if (LITE) W.reflOff = true; perfTo(LITE ? Math.max(4, START_LEVEL) : START_LEVEL); return; }   // 자동: 원본 화질에서 시작, PERF 가 필요할 때 낮춘다
     renderer.setPixelRatio(q.pr); resize(); gtao.enabled = q.ao; bloom.enabled = q.bloom; W.reflOff = !q.refl;
   }
   const qEl = $('setQual');
-  qEl.value = SET.q; qEl.addEventListener('change', () => { SET.q = qEl.value; PERF.level = 0; PERF.slow = 0; if (SET.q === 'auto') { renderer.setPixelRatio(Math.min(devicePixelRatio, mobile ? 1 : 2)); resize(); W.reflOff = LITE; } applyQuality(); saveSettings(); });
+  qEl.value = SET.q; qEl.addEventListener('change', () => { SET.q = qEl.value; saveSettings(); try { localStorage.removeItem(GFX_KEY); } catch {} if (PERF.level >= 4 && !LITE) { location.reload(); return; }   // 조명까지 줄인 뒤에는 처음부터 다시 켜야 원본 화질이 온전히 돌아온다
+    PERF.level = 0; PERF.from = 0; if (SET.q === 'auto') { renderer.setPixelRatio(Math.min(devicePixelRatio, mobile ? 1 : 2)); resize(); W.reflOff = LITE; } applyQuality(); saveSettings(); });
   applyQuality();
   volEl.value = SET.vol; sensEl.value = SET.sens; $('setVolV').textContent = Math.round(SET.vol * 100); $('setSensV').textContent = SET.sens.toFixed(1);
   volEl.addEventListener('input', () => { SET.vol = +volEl.value; $('setVolV').textContent = Math.round(SET.vol * 100); if (master) master.gain.value = .9 * SET.vol; saveSettings(); });
