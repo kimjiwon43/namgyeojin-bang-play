@@ -21,10 +21,10 @@ import { STORY } from './story.js';
 import { stats } from './stats.js?v=1';
 
 /* ============ 렌더러 / 후처리 ============ */
-import {touchControls} from './touch.js';
+import {touchControls} from './touch.js?v=2';
 import { LITE, CPU, GFX_KEY, START_LEVEL, lightPool, roomCull } from './lite.js';
 const mobile = matchMedia('(any-pointer: coarse)').matches || new URLSearchParams(location.search).has('touch');
-const pads = mobile ? touchControls(LANG,turnView,()=>{if(drag)rotateHeld()}) : null;
+const pads = mobile ? touchControls(LANG,()=>{if(drag)rotateHeld()}) : null;
 let canvas = $('c');
 let renderer, cpuRender, gtao;
 try {
@@ -236,7 +236,7 @@ addEventListener('keydown', e => {
   keys[keyName(e)] = true;
   if(started && !modalOpen && !e.repeat && keyName(e)==='v'){
     freeAim=!freeAim;
-    if(freeAim)releaseView();
+    if(freeAim)releaseView(); else lockFails=0;
     tip(freeAim?'\uCEE4\uC11C ON':'\uCEE4\uC11C OFF',1200);
   }
   if (started && !e.repeat && (e.key === 'g' || e.key === 'G' || e.key === 'ㅎ')) { giOn = !giOn; caption(giOn ? '간접광 켬 — 빛이 바닥·벽에서 튕겨 번진다 (G)' : '간접광 끔 (G)', 2200); }
@@ -245,12 +245,11 @@ addEventListener('keydown', e => {
   if (started && !e.repeat && (e.key === 'm' || e.key === 'M' || e.key === 'ㅡ')) toggleMap();
   if (started && !e.repeat && !modalOpen && (e.key === 'p' || e.key === 'P' || e.key === 'ㅔ')) photoReq = true; // 사진 모드: HUD 없는 화면을 PNG로 저장
   if (started && !e.repeat && (e.key === 'h' || e.key === 'H' || e.key === 'ㅗ' || e.code === 'KeyH')) tutToggle();
-  if (started && tutIdx >= 0 && !e.repeat && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) tutStep(e.key === 'ArrowLeft' ? -1 : 1);
   if (e.key === 'Escape' && mapOpen) toggleMap(false);
   const t = TOOLS.find(x => x.key === e.key); if (t && started) setTool(t.id);
   if (e.key === 'Escape') $('lightPanel').classList.remove('show');
 });
-addEventListener('keyup', e => { keys[keyName(e)] = false; });
+addEventListener('keyup', e => { if (e.key === 'Meta') for (const k in keys) keys[k] = false; keys[keyName(e)] = false; });
 function setPtr(e) {
   const px = ptr.x, py = ptr.y; ptr.x = e.clientX; ptr.y = e.clientY; ptr.ndcX = e.clientX / innerWidth * 2 - 1; ptr.ndcY = -(e.clientY / innerHeight * 2 - 1);
   ptr.speed = Math.hypot(ptr.x - px, ptr.y - py); cursorEl.style.transform = `translate(${ptr.x}px,${ptr.y}px)`;
@@ -763,8 +762,15 @@ function takeItem(it) {
 /* ============ 포인터 ============ */
 // museum-guard first-person controls. Keep free cursor input for menus and touch.
 const lookLimit = 1.22;
-let freeAim = false;
-document.addEventListener('pointerlockerror',()=>{ freeAim=true; });
+let freeAim = false, lockFails = 0, edgeLook = 0;   // freeAim 은 V 로 직접 고른 자유 커서
+// 마우스 잠금은 Esc 직후나 다른 사이트에 끼운 창에서 거절될 수 있다. 다음 클릭에서 다시 시도하고, 두 번 거절되면 끌어서 둘러보게 둔다.
+let lockAsk = 0;
+function lockFailed(){ if(!lockAsk)return; lockAsk=0; lockFails++; if(lockFails===2)tip('벽이나 빈 곳을 끌면 둘러볼 수 있어요 · Q / E 로도 돌아요',4200); }
+document.addEventListener('pointerlockerror',lockFailed);
+function askLock(){
+  lockAsk=1;
+  try { Promise.resolve(canvas.requestPointerLock()).catch(lockFailed); } catch { lockFailed(); }
+}
 const lockedView = () => document.pointerLockElement === canvas;
 const canLook = () => started && !ended && !modalOpen && !filmOpen && !mapOpen && !demoOn;
 function centerAim() {
@@ -787,7 +793,7 @@ function releaseView(){
   if (lockedView()) document.exitPointerLock();
 }
 document.addEventListener('pointerlockchange',()=>{
-  if (lockedView()) { centerAim(); return; }
+  if (lockedView()) { lockAsk=0; lockFails=0; edgeLook=0; centerAim(); return; }
   ptr.down=false;
   drag=null;
   cursorEl.classList.remove('down');
@@ -809,16 +815,19 @@ document.addEventListener('mousemove',e=>{
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
 canvas.addEventListener('pointermove',e=>{
   if(lockedView())return;
-  if(lookDrag){if(e.pointerId===lookDrag.id){turnView((lookDrag.x-e.clientX)*1.6,(lookDrag.y-e.clientY)*1.6);lookDrag.x=e.clientX;lookDrag.y=e.clientY;}return;}
+  if(lookDrag){if(e.pointerId===lookDrag.id){turnView((e.clientX-lookDrag.x)*2.4,(e.clientY-lookDrag.y)*2.4);lookDrag.x=e.clientX;lookDrag.y=e.clientY;}return;}
   if(e.buttons & 2){turnView(e.movementX,e.movementY);return;}
   setPtr(e);
+  { const u=e.clientX/innerWidth; edgeLook = e.pointerType!=='mouse'||!e.isTrusted ? 0 : u<.05 ? -.8 : u>.95 ? .8 : 0; }
   if(drag)dragStep();
 });
+document.addEventListener('pointerleave',()=>{edgeLook=0});
+canvas.addEventListener('pointerleave',()=>{edgeLook=0});
 canvas.addEventListener('pointerdown', e => {
   if (!started || modalOpen || ended || filmOpen || e.button !== 0) return;
-  if (e.isTrusted && e.pointerType === 'mouse' && canLook() && !lockedView() && !freeAim && canvas.requestPointerLock && !window.__noPan) {
+  if (e.isTrusted && e.pointerType === 'mouse' && canLook() && !lockedView() && !freeAim && lockFails < 2 && canvas.requestPointerLock && !window.__noPan) {
     // The capture click should not move furniture or spend a consumable.
-    try { Promise.resolve(canvas.requestPointerLock()).catch(()=>{freeAim=true}); } catch {freeAim=true;}
+    askLock();
     return;
   }
   if (lockedView()) centerAim(); else setPtr(e);
@@ -829,7 +838,7 @@ canvas.addEventListener('pointerdown', e => {
   if (tool === 'pan') { collectPile(false); return; }
   if (tool === 'rag') { const bh = basinHit(); if (bh) { washRag(bh); return; } }
   if (tool !== 'hand') return;
-  const h = handPick(); if (!h) { if (e.pointerType === 'touch') lookDrag = { id: e.pointerId, x: e.clientX, y: e.clientY }; return; } const { ref } = h; if (demoOn && ref.type !== 'furn') return;
+  const h = handPick(); if (!h) { if (!lockedView()) lookDrag = { id: e.pointerId, x: e.clientX, y: e.clientY }; return; } const { ref } = h; if (demoOn && ref.type !== 'furn') return;
   if (ref.type === 'junk') { const p = floorPoint() || h.point; drag = { o: ref.o, ox: ref.o.mesh.position.x - p.x, oz: ref.o.mesh.position.z - p.z, sx: ref.o.mesh.position.x, sz: ref.o.mesh.position.z, moved: false, junk: ref.o }; }
   else if (ref.type === 'memory') takeMemory(ref.o);
   else if (ref.type === 'door') tryOpenDoor(ref.o);
@@ -1244,7 +1253,9 @@ function frame(now) {
   if (started && !ended && !modalOpen) {
     for (let left = rawDt; left > 1e-4; left -= .05) movePlayer(Math.min(.05, left)); // 느린 화면에서도 걷는 속도는 그대로
     let vx = 0, vy = 0;
-    if ((keys.arrowleft && tutIdx < 0) || keys.q) vx -= 1; if ((keys.arrowright && tutIdx < 0) || keys.e) vx += 1; if (keys.arrowup) vy += 1; if (keys.arrowdown) vy -= 1;
+    if (keys.arrowleft || keys.q) vx -= 1; if (keys.arrowright || keys.e) vx += 1; if (keys.arrowup) vy += 1; if (keys.arrowdown) vy -= 1;
+    if (pads) { vx += pads.lx * 1.5; vy -= pads.ly * 1.6; }   // 폰: 시점 조이스틱
+    if (edgeLook && !vx && !drag && !ptr.down && canLook()) vx = edgeLook;   // 마우스를 붙잡지 못한 창: 커서를 화면 끝에 대면 돈다
     tutLook += Math.abs(vx) * 1.4 * dt; if (tutLook > .7) tutEvent('look');
     yaw -= vx * 1.4 * SET.sens * dt; pitch = clamp(pitch + vy * .7 * SET.sens * dt, -lookLimit, lookLimit);
   }

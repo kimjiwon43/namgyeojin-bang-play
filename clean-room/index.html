@@ -188,10 +188,11 @@ body.tutOn :is(#hint,#tasks,#pulse,#basinBtn){visibility:hidden}
 .cpu *,.cpu *::before,.cpu *::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;mix-blend-mode:normal!important;animation-iteration-count:1!important}
 #c{height:100dvh}
 body{-webkit-touch-callout:none;overscroll-behavior:none}
-#touchPads button{position:fixed;z-index:12;bottom:76px;right:15px;width:78px;height:78px;border-radius:50%;border:1px solid #e2ca9299;background:#24180899;color:#fff1ce;user-select:none;-webkit-user-select:none}
+#touchPads button{position:fixed;z-index:12;bottom:76px;right:15px;width:104px;height:104px;border-radius:50%;border:1px solid #e2ca9299;background:#24180899;color:#fff1ce;user-select:none;-webkit-user-select:none}
 #touchPads button:first-child{left:15px;right:auto}
-#touchPads button:last-child{bottom:160px;height:42px;border-radius:22px}
-body:has(#touchPads:not([hidden])) #basinBtn{bottom:160px;left:12px}
+#touchPads button i{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px;border-radius:50%;background:#e2ca9240;border:1px solid #e2ca92aa;pointer-events:none}
+#touchPads button:last-child{bottom:188px;width:78px;height:42px;border-radius:22px}
+body:has(#touchPads:not([hidden])) #basinBtn{bottom:188px;left:12px}
 body:has(#touchPads) #hint{display:none}
 body:has(#touchPads) #tasks::-webkit-scrollbar,body:has(#touchPads) #tools::-webkit-scrollbar{display:none}
 body:has(#touchPads) #tasks,body:has(#touchPads) #tools{scrollbar-width:none}
@@ -282,7 +283,7 @@ body:has(#touchPads) #tools{max-width:116vw;overflow-x:auto;justify-content:flex
 </div></div>
 
 <script type="module">
-import('./main.js?v=stat1').catch(error => {
+import('./main.js?v=ctl2').catch(error => {
   console.error('게임 초기화 실패', error);
   const panel = document.createElement('div');
   panel.setAttribute('role', 'alert');
