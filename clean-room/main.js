@@ -765,7 +765,7 @@ const lookLimit = 1.22;
 let freeAim = false, lockFails = 0, edgeLook = 0;   // freeAim 은 V 로 직접 고른 자유 커서
 // 마우스 잠금은 Esc 직후나 다른 사이트에 끼운 창에서 거절될 수 있다. 다음 클릭에서 다시 시도하고, 두 번 거절되면 끌어서 둘러보게 둔다.
 let lockAsk = 0;
-function lockFailed(){ if(!lockAsk)return; lockAsk=0; lockFails++; if(lockFails===2)tip('벽이나 빈 곳을 끌면 둘러볼 수 있어요 · Q / E 로도 돌아요',4200); }
+function lockFailed(){ if(!lockAsk)return; lockAsk=0; lockFails++; if(lockFails===1)tip('벽이나 빈 곳을 끌면 둘러볼 수 있어요 · Q / E 로도 돌아요',4200); }
 document.addEventListener('pointerlockerror',lockFailed);
 function askLock(){
   lockAsk=1;
@@ -828,6 +828,7 @@ canvas.addEventListener('pointerdown', e => {
   if (e.isTrusted && e.pointerType === 'mouse' && canLook() && !lockedView() && !freeAim && lockFails < 2 && canvas.requestPointerLock && !window.__noPan) {
     // The capture click should not move furniture or spend a consumable.
     askLock();
+    lookDrag = { id: e.pointerId, x: e.clientX, y: e.clientY };   // 잠금이 거절돼도 이 끌기부터 바로 시점이 돈다
     return;
   }
   if (lockedView()) centerAim(); else setPtr(e);
