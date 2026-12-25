@@ -18,6 +18,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { $, params, lerp, clamp, smooth, rr } from './textures.js';
 import { buildWorld, W } from './world.js';
 import { STORY } from './story.js';
+import { stats } from './stats.js?v=1';
 
 /* ============ 렌더러 / 후처리 ============ */
 import {touchControls} from './touch.js';
@@ -891,7 +892,7 @@ function useSocket(so) {
   }
   r.lightOn = !r.lightOn;
   if (r.lightOn) {
-    bulbClick(); bulbHum(); chime(660); tip(`${r.name}의 불이 켜졌다.`, 1800);
+    bulbClick(); bulbHum(); chime(660); tip(`${r.name}의 불이 켜졌다.`, 1800); stats.room(r);
     queueEnding();
   } else { tone(300, .06, .15, 'sine'); tip('불을 껐다.', 1200); }
 }
@@ -997,7 +998,7 @@ let endQueued = false;
 let photoReq = false;
 const memOrder = []; // 기억 조각을 주운 방 순서 — 끝 장면이 플레이어가 걸어온 길을 불러온다
 function endGame() {
-  if (endQueued) return; endQueued = true;
+  if (endQueued) return; endQueued = true; stats.ending();
   ended = true;
   const rn = id => (STORY.enter[id] || id).split('.')[0];
   const recall = [];
@@ -1375,7 +1376,7 @@ function playIntro(done) {
 function enterGame() {
   if (blocked(player.x, player.z)) { const [sx, sz] = freeSpot(roomAt(player.x, player.z) || W.rooms[0]); player.set(sx, 1.5, sz); }
   roomAt(player.x, player.z).visited=true;
-  started = true; loadSfx().then(startAmbience); tutAuto(); queueEnding();
+  started = true; loadSfx().then(startAmbience); stats.enter(W.rooms); tutAuto(); queueEnding();
   if (TOUR) caption('구경 모드 — 일곱 칸 안채를 모두 걸어 볼 수 있다. 장지문은 이미 열려 있다. 마음껏 걸어 보자.', 6500);
 }
 
@@ -1571,7 +1572,7 @@ function tutRender() {
 function tutStep(d) { if (tutIdx < 0 || tutLock) return; const n = Math.max(0, Math.min(TUT.length - 1, tutIdx + d)); if (n === tutIdx) return; tutIdx = n; tutDist = tutLook = tutClean = 0; tutRender(); }
 function tutToggle() { if (tutIdx >= 0) tutStop(); else tutStart(); }
 function tutStart() { tutIdx = 0; tutDist = tutLook = tutClean = 0; tutLock = false; tutRender(); }
-function tutStop() { tutIdx = -1; tutRender(); try { localStorage.setItem('nb_tut', 'done'); } catch {} }
+function tutStop() { stats.guide(tutIdx >= TUT.length ? 'done' : 'skip'); tutIdx = -1; tutRender(); try { localStorage.setItem('nb_tut', 'done'); } catch {} }
 function tutEvent(name) {
   if (tutIdx < 0 || tutIdx >= TUT.length || tutLock || TUT[tutIdx].ev !== name) return;
   tutLock = true; tutEl.classList.add('ok'); chime(740);
@@ -1670,6 +1671,9 @@ if (params.has('lights')) window.__game.setLights(true);
   $('setLang').addEventListener('click', () => { const next=LANG === 'ko' ? 'en' : LANG === 'en' ? 'zh' : 'ko'; location.href = location.pathname + '?noplan' + (setLang(next) ? '' : '&lang='+next); });
   $('setFull').addEventListener('click', () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.(); });
   $('setStory')?.addEventListener('click', () => { $('setPanel').classList.remove('show'); playIntro(); });
+  { const b = $('setStats'), draw = () => { b.textContent = stats.m.on ? '익명 플레이 통계: 켜짐' : '익명 플레이 통계: 꺼짐'; };
+    if (stats.m.ready) { draw(); b.addEventListener('click', () => { stats.m.choose(!stats.m.on); draw(); }); } else { b.hidden = true; $('setPriv').hidden = true; }
+    $('setPriv').addEventListener('click', () => window.open('privacy.html', '_blank', 'noopener')); }
   $('setNew').addEventListener('click', () => { if (confirm('저장된 진행을 지우고 처음부터 다시 시작할까요?')) { try { localStorage.removeItem(SAVE_KEY); } catch {} location.href = location.pathname + '?noplan'; } });
   addEventListener('keydown', e => { if (e.key === 'Escape') $('setPanel').classList.remove('show'); });
   $('gear').addEventListener('click', () => $('setPanel').classList.remove('show'));
