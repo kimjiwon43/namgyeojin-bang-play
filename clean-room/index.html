@@ -230,7 +230,7 @@ body:has(#touchPads) #tools{max-width:116vw;overflow-x:auto;justify-content:flex
   <div class="srow"><span>전체 음량</span><input id="setVol" type="range" min="0" max="1" step=".05"><b id="setVolV"></b></div>
   <div class="srow"><span>그래픽 품질</span><select id="setQual"><option value="auto">자동</option><option value="low">낮음</option><option value="mid">보통</option><option value="high">높음</option></select></div>
   <div class="srow"><span>시점 속도</span><input id="setSens" type="range" min=".4" max="2" step=".1"><b id="setSensV"></b></div>
-  <div><button id="setFull" type="button">전체화면 켜기/끄기</button><button id="setLang" type="button">한국어 / English / 中文</button><button id="setStory" type="button">🎬 오프닝 스토리</button><button id="setNew" type="button">저장 지우고 새로 시작</button></div>
+  <div><button id="setFull" type="button">전체화면 켜기/끄기</button><button id="setLang" type="button">한국어 / English / 中文</button><button id="setStory" type="button">🎬 오프닝 스토리</button><button id="setStats" type="button"></button><button id="setPriv" type="button">개인정보 안내</button><button id="setNew" type="button">저장 지우고 새로 시작</button></div>
   <div style="margin-top:8px;opacity:.7;line-height:1.5">자동 저장: 몇 초마다 저장돼요. 닦은 곳, 치운 물건, 옮긴 가구도 이어집니다(벌레와 바닥에 모인 먼지 더미는 제외). 사진: P 키.</div></div>
 <div class="hud" id="tasks"></div>
 <div class="hud" id="bag"></div>
@@ -282,7 +282,7 @@ body:has(#touchPads) #tools{max-width:116vw;overflow-x:auto;justify-content:flex
 </div></div>
 
 <script type="module">
-import('./main.js?v=cpu2').catch(error => {
+import('./main.js?v=stat1').catch(error => {
   console.error('게임 초기화 실패', error);
   const panel = document.createElement('div');
   panel.setAttribute('role', 'alert');
