@@ -3,8 +3,18 @@ import * as THREE from 'three';
 const q = new URLSearchParams(location.search);
 export const LITE = !q.has('full') && (q.has('touch') || matchMedia('(pointer: coarse)').matches);
 // WebGL 을 쓸 수 없으면(또는 ?cpu) cpu-renderer.js 가 그린다. 이때도 작은 모델·그림을 받는다.
-export const CPU = q.has('cpu') || (() => { try { const gl = document.createElement('canvas').getContext('webgl2'); gl?.getExtension('WEBGL_lose_context')?.loseContext(); return !gl; } catch { return true; } })();
-export const assetUrl = u => LITE || CPU ? u.replace('assets/props/', 'assets/props-m/').replace('./tex/', './tex-m/') : u;
+// 그래픽카드 없이 WebGL 을 흉내만 내는 기기(SwiftShader 등)도 CPU 로 그리는 편이 훨씬 빠르다. 이 창에서 그래픽 장치가 멈춘 적이 있을 때도 같다.
+const recall = (box, k) => { try { return box().getItem(k); } catch { return null; } };
+export const CPU = q.has('cpu') || (!q.has('full') && recall(() => sessionStorage, 'nb_gpu_lost') === '1') || (() => { try {
+  const gl = document.createElement('canvas').getContext('webgl2'); if (!gl) return true;
+  const ex = gl.getExtension('WEBGL_debug_renderer_info'), name = String(gl.getParameter(ex ? ex.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  gl.getExtension('WEBGL_lose_context')?.loseContext();
+  return !q.has('full') && /swiftshader|llvmpipe|softpipe|software|basic render/i.test(name);
+} catch { return true; } })();
+// 자동 화질 단계: 0 은 원본 화질. 지난번에 많이 낮춰야 했던 PC 는 한 단계 위에서 다시 시작하고 가벼운 그림을 받는다.
+export const GFX_KEY = 'nb_gfx_level';
+export const START_LEVEL = q.has('full') || CPU ? 0 : Math.max(0, (+recall(() => localStorage, GFX_KEY) || 0) - 1);
+export const assetUrl = u => LITE || CPU || START_LEVEL >= 3 ? u.replace('assets/props/', 'assets/props-m/').replace('./tex/', './tex-m/') : u;
 THREE.DefaultLoadingManager.setURLModifier(assetUrl);
 // 원래 조명은 게임 규칙이 값을 정하는 용도로만 두고, 실제 계산은 밝고 가까운 것만 옮겨 담은 조명 count 개가 한다
 export function lightPool(scene, camera, count) {
