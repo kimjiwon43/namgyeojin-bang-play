@@ -8,8 +8,8 @@ export function playPlanIntro(rooms, { onEnter, onDone } = {}) {
   const el = document.createElement('div');
   el.style.cssText = 'position:fixed;inset:0;z-index:60;background:#e9dfc8;transition:opacity 1.1s ease;cursor:pointer';
   const cv = document.createElement('canvas'); cv.style.cssText = 'width:100%;height:100%;display:block'; el.appendChild(cv);
-  const skip = document.createElement('div'); skip.textContent = '클릭하면 건너뛰기';
-  skip.style.cssText = 'position:absolute;right:18px;bottom:14px;font:12px/1 sans-serif;letter-spacing:.2em;color:#6b5b43;opacity:.7';
+  const skip = document.createElement('div'); skip.textContent = '건너뛰기';
+  skip.style.cssText = 'position:absolute;right:20px;bottom:20px;padding:15px 24px;border:1.5px solid #6b5b43;border-radius:999px;background:rgba(255,250,236,.85);font:700 15px/1 var(--font-ui);color:#3b2e1c';
   el.appendChild(skip); document.body.appendChild(el);
   const ctx = cv.getContext('2d');
   const rects = [...rooms.map(r => ({ name: r.name.split(' ')[0], x0: r.x0, x1: r.x1, z0: r.z0, z1: r.z1 })), COURT];
@@ -18,7 +18,7 @@ export function playPlanIntro(rooms, { onEnter, onDone } = {}) {
   const midX = (minX + maxX) / 2, midZ = (minZ + maxZ) / 2;
   // 종이 결(한 번만 그려 둔다)
   const paper = document.createElement('canvas'); let pw = 0, ph = 0;
-  const T_DRAW = 2800, T_RISE = 2600, T_DIVE = 1700, TOTAL = T_DRAW + T_RISE + T_DIVE;
+  const T_DRAW = 1300, T_RISE = 1200, T_DIVE = 1100, TOTAL = T_DRAW + T_RISE + T_DIVE;
   let t0 = performance.now(), raf = 0, entered = false, finished = false;
 
   function fit() {
@@ -78,7 +78,7 @@ export function playPlanIntro(rooms, { onEnter, onDone } = {}) {
     rects.forEach((r, i) => { const a = clamp(draw * 1.4 - .35 - i * .03) * (1 - dive); if (a <= 0) return; const p = proj((r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2, 0, k, s); ctx.globalAlpha = a * .85; ctx.fillText(r.name, p[0], p[1] + 6 * dpr - (k * 22 * dpr)); }); ctx.globalAlpha = 1;
     ctx.restore();
     // 제목
-    const ta = clamp((el0 - 400) / 900) * (1 - clamp((el0 - T_DRAW - T_RISE) / 900));
+    const ta = clamp((el0 - 150) / 500) * (1 - clamp((el0 - T_DRAW - T_RISE) / 900));
     if (ta > 0) { ctx.globalAlpha = ta; ctx.fillStyle = '#2a2016'; ctx.textAlign = 'center'; ctx.font = `700 ${Math.round(46 * dpr)}px "Inter","Pretendard","Noto Sans KR","Noto Sans SC","Noto Sans TC",sans-serif`; ctx.fillText('남겨진 방', pw / 2, ph * .13); ctx.font = `${Math.round(13 * dpr)}px "Inter","Pretendard","Noto Sans KR","Noto Sans SC","Noto Sans TC",sans-serif`; ctx.fillStyle = '#6b5b43'; ctx.fillText('한국 옛집 기억 정리', pw / 2, ph * .13 + 26 * dpr); ctx.globalAlpha = 1; }
     // 끝 무렵: 게임이 뒤에서 켜지고 종이가 걷힌다
     if (dive > .25 && !entered) { entered = true; onEnter && onEnter(); }
@@ -89,9 +89,12 @@ export function playPlanIntro(rooms, { onEnter, onDone } = {}) {
   function finish() {
     if (finished) return; finished = true; cancelAnimationFrame(raf); removeEventListener('resize', fit);
     if (!entered) { entered = true; onEnter && onEnter(); }
+    removeEventListener('keydown', key, true); el.style.pointerEvents = 'none';
     el.style.opacity = '0'; setTimeout(() => el.remove(), 1200); onDone && onDone();
   }
   el.addEventListener('click', e => { e.stopPropagation(); finish(); });
+  const key = e => { if (['Escape', 'Space', 'Enter'].includes(e.code) && !e.repeat) { e.preventDefault(); e.stopPropagation(); finish(); } };
+  addEventListener('keydown', key, true);
   raf = requestAnimationFrame(frame);
   return finish;
 }
