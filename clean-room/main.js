@@ -5,8 +5,8 @@ import { loadProps } from './props.js';
 
 import * as THREE from 'three';
 import { LANG, setLang } from './lang.js';
-import { playPlanIntro } from './planintro.js';
-import { playStoryIntro } from './storyintro.js';
+import { playPlanIntro } from './planintro.js?v=2';
+import { playStoryIntro } from './storyintro.js?v=2';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
@@ -18,7 +18,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { $, params, lerp, clamp, smooth, rr } from './textures.js';
 import { buildWorld, W } from './world.js';
 import { STORY } from './story.js';
-import { stats } from './stats.js?v=1';
+import { stats } from './stats.js?v=4';
 
 /* ============ 렌더러 / 후처리 ============ */
 import {touchControls} from './touch.js?v=2';
@@ -193,7 +193,7 @@ const EFF = {
   paper: { duster: 1, broom: .35, glass: .3, rag: .25 }, cloth: { duster: 1, broom: .7, rag: .4, glass: .1 },
 };
 const BEST = { floor: 'broom', web: 'duster', wood: 'rag', glass: 'glass', paper: 'duster', cloth: 'duster' };
-const BR = { broom: 1.5, rag: 1, duster: 1.25, glass: .85 };
+const BR = { broom: 1.8, rag: 1.3, duster: 1.6, glass: 1.2 };
 const toolById = id => TOOLS.find(t => t.id === id);
 let tool = 'hand', placingBasin = false;
 const cursorEl = $('cursor');
@@ -367,12 +367,22 @@ function dirtAt(cl, uv) {
   if (cl.finished) return false; const GN = cl.GN, gx = Math.min(GN - 1, Math.max(0, Math.floor(uv.x * GN))), gy = Math.min(GN - 1, Math.max(0, Math.floor((1 - uv.y) * GN))), k = gy * GN + gx;
   return !!cl.active[k] && !cl.cleared[k];
 }
-function erase(cl, uv, eff) {
-  if (++tutClean > 40) tutEvent('clean');
+// 한 면이 깨끗해졌을 때: 반짝임 · 맑은 소리 · 방이 얼마나 정리됐는지
+let surfaceN = 0;
+function surfaceDone(cl, p) {
+  const r = cl.room, before = r.taskList.filter(t => t.done).length;
+  updateTasks(); if (!surfaceN++) stats.log('tutorial', { step: 'first_clean', result: 'done' });
+  if (p) for (let k = 0; k < 34; k++) emit(p.x + rr(-.45, .45), Math.max(.05, p.y + rr(-.35, .45)), p.z + rr(-.45, .45), rr(-.1, .1), rr(.08, .34), rr(-.1, .1), rr(.9, 1.9), [1, .84, .5], .6);
+  if (r.taskList.filter(t => t.done).length === before) { const f = PENTA[surfaceN % 5 + 2]; tone(f, .12, 1.4); setTimeout(() => tone(f * 1.5, .08, 1.6), 110); }
+  tip(`깨끗해졌다 · 이 방 ${Math.round(r.prog * 100)}%`, 2200); tutEvent('clean'); lastGain = performance.now();
+}
+function erase(cl, uv, eff, at) {
+  if (++tutClean > 260) tutEvent('clean');
   const x = uv.x * cl.c.width, y = (1 - uv.y) * cl.c.height, r = cl.px * cl.brushM * (BR[tool] || 1), ctx = cl.ctx, GN = cl.GN;
   const a = Math.pow(eff, 1.3);
   ctx.globalCompositeOperation = 'destination-out'; ctx.lineCap = ctx.lineJoin = 'round';
-  const seg = cl.last && Math.hypot(cl.last.x - x, cl.last.y - y) < r * 6 ? [cl.last.x, cl.last.y, x, y] : [x, y, x, y];
+  // 화면이 느린 기기에서는 한 프레임에 손이 멀리 간다. 그 사이도 닦은 것으로 이어 준다
+  const seg = cl.last && Math.hypot(cl.last.x - x, cl.last.y - y) < r * 40 ? [cl.last.x, cl.last.y, x, y] : [x, y, x, y];
   for (const [wd, al] of [[2.1, .3], [1.6, .55], [1.1, 1]]) { ctx.globalAlpha = al * a; ctx.lineWidth = r * wd; ctx.beginPath(); ctx.moveTo(seg[0], seg[1]); ctx.lineTo(seg[2], seg[3]); ctx.stroke(); }
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   const n = Math.max(1, Math.ceil(Math.hypot(seg[2] - seg[0], seg[3] - seg[1]) / (r * .5)));
@@ -384,7 +394,7 @@ function erase(cl, uv, eff) {
     }
   }
   cl.last = { x, y }; cl.frac = cl.done / cl.total; cl.dirty = true;
-  if (cl.autoFinish && cl.frac >= (cl.doneFrac || DONE_FRAC) && !cl.finished) finishClean(cl);
+  if (cl.frac >= (cl.doneFrac || DONE_FRAC) && !cl.finished) { finishClean(cl); surfaceDone(cl, at); }
   if (noiseFilter) noiseFilter.frequency.value = sndFreq[cl.type] ?? 2400;
 }
 
@@ -591,7 +601,7 @@ function revealUnder(f) {
   for (let i = 0; i < (Math.random() < .4 ? 2 : 1); i++) W.addBug({ kind: 'roach', room: f.room, pos: new THREE.Vector3(f.home.x + rr(-f.hw, f.hw), .012, f.home.z + rr(-f.hd, f.hd)) });
   caption(`${f.name} 밑에서 뭔가 후다닥 지나갔다. 스프레이(7)를 들어 보자.`, 4500); chime(300);
 }
-function takeJunk(j) { j.taken = true; j.t = 0; thump(); tip(`치웠다 ${j.room.junkDone()}/${j.room.junkTotal}`, 1200); }
+function takeJunk(j) { lastGain = performance.now(); j.taken = true; j.t = 0; thump(); tip(`치웠다 ${j.room.junkDone()}/${j.room.junkTotal}`, 1200); }
 const bugRemaining = r => W.bugs.filter(b => b.room === r && !b.minor && (b.needsDisposal ? !b.disposed : b.alive)).length;
 function swat() {
   ray.setFromCamera({ x: ptr.ndcX, y: ptr.ndcY }, camera); thump();
@@ -761,7 +771,7 @@ function takeItem(it) {
 
 /* ============ 포인터 ============ */
 // museum-guard first-person controls. Keep free cursor input for menus and touch.
-const lookLimit = 1.22;
+const lookLimit = 1.22, RUBS = ['broom', 'rag', 'duster', 'glass'];
 let freeAim = false, lockFails = 0, edgeLook = 0;   // freeAim 은 V 로 직접 고른 자유 커서
 // 마우스 잠금은 Esc 직후나 다른 사이트에 끼운 창에서 거절될 수 있다. 다음 클릭에서 다시 시도하고, 두 번 거절되면 끌어서 둘러보게 둔다.
 let lockAsk = 0;
@@ -828,11 +838,10 @@ canvas.addEventListener('pointerdown', e => {
   if (e.isTrusted && e.pointerType === 'mouse' && canLook() && !lockedView() && !freeAim && lockFails < 2 && canvas.requestPointerLock && !window.__noPan) {
     // The capture click should not move furniture or spend a consumable.
     askLock();
-    lookDrag = { id: e.pointerId, x: e.clientX, y: e.clientY };   // 잠금이 거절돼도 이 끌기부터 바로 시점이 돈다
-    return;
+    if (!RUBS.includes(tool)) { lookDrag = { id: e.pointerId, x: e.clientX, y: e.clientY }; return; }   // 잠금이 거절돼도 이 끌기부터 바로 시점이 돈다
   }
   if (lockedView()) centerAim(); else setPtr(e);
-  initAudio(); ac && ac.resume(); ptr.down = true; cursorEl.classList.add('down'); try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+  initAudio(); ac && ac.resume(); ptr.down = true; cursorEl.classList.add('down'); if (!lockAsk) try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
   if (placingBasin) { placeBasinFromClick(); return; }
   if (tool === 'swat') { swat(); return; }
   if (tool === 'tissue') { tissueUse(); return; }
@@ -889,10 +898,13 @@ function taskFrac(r, t) {
   if (r.moved < r.moveNeed) return Math.min(.99, dead / (all.length + 2));
   return all.length ? dead / all.length : 1;
 }
+// 할 일마다 어떤 도구를 쓰면 되는지 그림으로 붙인다
+const KIND_TOOL = { piles: '🥄', items: '🧽', junk: '🖐️', move: '🖐️', bugs: '🧴', bulbs: '🖐️' };
+const toolIcon = (r, t) => t.kind === 'clean' ? [...new Set((r.groups[t.group] || []).map(i => toolById(BEST[W.byId[i].type]).icon))].slice(0, 2).join('') : KIND_TOOL[t.kind] || '';
 let hudRoom = null, hudEls = [];
 function renderTasks(r) {
   hudRoom = r; const el = $('tasks'); el.innerHTML = `<div class="rn">${r.name}</div>`; hudEls = [];
-  for (const t of r.taskList) { const d = document.createElement('div'); d.className = 't' + (t.done ? ' done' : ''); d.innerHTML = `<span class="d">✓</span><b>${t.name}</b><i></i>`; el.appendChild(d); hudEls.push(d); }
+  for (const t of r.taskList) { const d = document.createElement('div'); d.className = 't' + (t.done ? ' done' : ''); d.innerHTML = `<span class="d">✓</span><span class="tl">${toolIcon(r, t)}</span><b>${t.name}</b><i></i>`; el.appendChild(d); hudEls.push(d); }
 }
 function finishClean(cl, silent) { if (cl.finished) return; cl.finished = true; cl.fade = silent ? 0 : 1; if (silent) { cl.mesh.visible = false; cl.mesh.material.opacity = 0; } }
 function revealBulbCrate() {
@@ -930,9 +942,35 @@ function updateTasks(silent = false) {
       }
     }
     r.prog = s / w;
-    if (!r.complete && r.taskList.every(t => t.done)) { r.complete = true; revealMemory(r, silent); }
+    if (!r.complete && r.taskList.every(t => t.done)) { r.complete = true; revealMemory(r, silent); if (!silent) roomDone(r); }
   }
   if (hudRoom) hudRoom.taskList.forEach((t, i) => { const d = hudEls[i]; if (!d) return; d.classList.toggle('done', t.done); d.querySelector('i').textContent = t.done || t.f <= 0 ? '' : ` ${Math.round(Math.min(1, t.f) * 100)}%`; });
+}
+function roomDone(r) {
+  [392, 493.88, 587.33, 783.99].forEach((f, i) => setTimeout(() => tone(f, .13, 2.4), 260 + i * 170));
+  const el = $('roomname'); el.innerHTML = `${r.name}<small>정리를 마쳤다</small>`; el.classList.add('show'); setTimeout(() => el.classList.remove('show'), 3600);
+  for (let k = 0; k < 120; k++) emit(rr(r.x0 + .4, r.x1 - .4), rr(.2, 2.1), rr(r.z0 + .4, r.z1 - .4), rr(-.06, .06), rr(.04, .2), rr(-.06, .06), rr(2, 4.5), [1, .82, .48], .5);
+}
+// 이 방에서 아직 남은 곳 가운데 가장 가까운 것 — 한참 진전이 없을 때 알려 준다
+function nextSpot(r) {
+  const shut = id => W.containers.find(c => c.room === r && !c.open && (c.inner.includes(id) || c.items.some(i => i.id === id)));   // 아직 닫힌 가구 안에 있는 것은 그 가구를 가리킨다
+  const list = [], add = (t, p, icon) => list.push({ t, icon, x: p.x, z: p.z, d: Math.hypot(p.x - player.x, p.z - player.z) });
+  for (const t of r.taskList) {
+    if (t.done) continue;
+    if (t.kind === 'clean') { for (const i of r.groups[t.group] || []) { const c = W.byId[i], box = !c.finished && c.hidden && shut(i); if (box) add(t, box.pickRoots[0].getWorldPosition(new THREE.Vector3()), '🖐️'); if (!c.finished && !c.hidden && c.mesh.visible) add(t, c.mesh.getWorldPosition(new THREE.Vector3()), toolById(BEST[c.type]).icon); } }
+    else if (t.kind === 'junk') W.junk.filter(j => j.room === r && !j.taken).forEach(j => add(t, j.mesh.position, '🖐️'));
+    else if (t.kind === 'piles') piles.filter(p => p.room === r && !p.taken && p.amt > .12).forEach(p => add(t, p, '🥄'));
+    else if (t.kind === 'move') W.furniture.filter(f => f.room === r && f.movable && !f.moved).forEach(f => add(t, f.group.position, '🖐️'));
+    else if (t.kind === 'bugs') W.bugs.filter(b => b.room === r && !b.minor && !b.disposed && (b.alive || b.needsDisposal)).forEach(b => add(t, b.mesh.position, b.alive ? (b.kind === 'roach' ? '🧴' : '🪰') : '🧻'));
+    else if (t.kind === 'items') W.items.filter(i => i.room === r && i.req && !i.taken).forEach(i => { const box = shut(i.id); if (box || i.mesh.visible) add(t, (box ? box.pickRoots[0] : i.mesh).getWorldPosition(new THREE.Vector3()), box || i.cl.finished ? '🖐️' : '🧽'); });
+  }
+  return list.sort((a, b) => a.d - b.d)[0];
+}
+let lastGain = 0, spotAt = 0, spotText = '';
+function spotHint(r) {
+  const now = performance.now(); if (now - lastGain < 16000 || r.isCourt) { spotAt = 0; return ''; }
+  if (now - spotAt > 500) { spotAt = now; const s = nextSpot(r); spotText = s ? `남은 곳 — ${s.t.name} · ${bearingTo(s.x, s.z)} · ${s.icon}` : ''; }
+  return spotText;
 }
 function revealMemory(r, silent) {
   const m = r.memory; if (!m || m.revealed) return; m.revealed = true; m.mesh.visible = true;
@@ -981,6 +1019,7 @@ function openExitPrompt() {
   modalOpen = true;
   $('exitModal').classList.add('show');
 }
+let wentOut = false;   // 대문으로 나와 시작 화면에 있는 동안: 방은 그대로 살아 있다
 $('exitNo')?.addEventListener('click', e => {
   e.stopPropagation();
   $('exitModal').classList.remove('show');
@@ -992,9 +1031,8 @@ $('exitYes')?.addEventListener('click', e => {
   $('exitModal').classList.remove('show');
   modalOpen = false;
   started = false;
-  const n = W.rooms.filter(r => r.complete).length;
-  const cb = $('goContinue');
-  if (cb) { cb.style.display = ''; cb.title = `정리한 방 ${n}/7`; cb.textContent = `이어하기 (${n}/7)`; }
+  document.body.classList.add('titleMode'); $('start').classList.add('live'); wentOut = true;
+  drawStart([roomAt(player.x, player.z).name, `정리한 방 ${W.rooms.filter(r => r.complete).length}/7`, `집의 온기 ${warmPct}%`]);
   $('start').style.display = '';
   requestAnimationFrame(() => { $('start').style.opacity = '1'; });
 });
@@ -1159,10 +1197,10 @@ function animateWorld(dt, now) {
     const wins = (r.groups.window || []).map(i => W.byId[i]); const wc = wins.reduce((s, c) => s + (c.finished ? 1 : Math.min(1, c.frac / DONE_FRAC)), 0) / wins.length;
     r.winSm += (wc - r.winSm) * Math.min(1, dt * 3);
     r.lightAmt += ((r.lightOn ? 1 : 0) - r.lightAmt) * Math.min(1, dt * 2.6);
-    r.sun.intensity = (.05 + smooth(0, 1, r.winSm) * .1 + smooth(0, 1, r.open) * .68) * L.sun;
+    r.sun.intensity = (.05 + smooth(0, 1, r.winSm) * .24 + smooth(0, 1, r.open) * .68) * L.sun;
     r.sun.color.copy(dawnSun);
     if (r === hereR) { const L2 = W.sunLight; L2.position.copy(r.sun.position); L2.target.position.copy(r.sun.target.position); L2.intensity = r.sun.intensity * blend; L2.color.copy(r.sun.color); }
-    r.paperMats[0].emissiveIntensity = (.015 + smooth(0, 1, r.winSm) * .05) * Math.min(1.3, L.sun + .3);
+    r.paperMats[0].emissiveIntensity = (.015 + smooth(0, 1, r.winSm) * .14) * Math.min(1.3, L.sun + .3);
     if(hereR.isCourt) W.sunLight.intensity=0;
     r.keyK = W.keyRoom === r ? (W.keyAmt ?? 0) : 0;
     r.fill.color.copy(r.bulbCol);
@@ -1194,8 +1232,9 @@ function updateLighting(now, dt) {
   pSm += (p - pSm) * .06;
   courtK += ((r.isCourt ? 1 : 0) - courtK) * .05;
   roomLight = lerp(roomLight,r.lightAmt,1-Math.exp(-dt*3));
-  ambient.intensity = (.035 + .03 * smooth(0, 1, pSm) + .07 * courtK + .05 * roomLight) * L.fill;
-  hemi.intensity = (.05 + .04 * smooth(0, 1, pSm) + .17 * courtK + .09 * roomLight) * L.fill;
+  // 닦을수록 방에 온기가 돈다: 전구를 달기 전에도 정리한 만큼 눈에 띄게 밝아진다
+  ambient.intensity = (.035 + .13 * pSm + .07 * courtK + .05 * roomLight) * L.fill;
+  hemi.intensity = (.05 + .2 * pSm + .17 * courtK + .09 * roomLight) * L.fill;
   scene.environmentIntensity = (.05 + .1 * smooth(0, 1, pSm) + .09 * roomLight + .09 * courtK);
   if(W.keyRoom.bulbPos){
     W.key.position.copy(W.keyRoom.bulbPos);
@@ -1222,7 +1261,7 @@ function updateLighting(now, dt) {
 }
 
 /* ============ 메인 루프 ============ */
-let last = performance.now(), gTotal = 0, frameN = 0;
+let last = performance.now(), gTotal = 0, frameN = 0, warmPct = 0;
 
 // 성능 자동 조절: 0 단계는 원본 화질 그대로다. 2초 평균이 느릴 때만 한 단계씩 낮추고, 빠른 기기는 건드리지 않는다.
 // 1 바닥 반사 끔 · 2 차폐(AO) 끔 · 3 번짐 끔 + 1배 해상도 · 4 그림자 끔 + 가까운 조명 5개 + 보이는 방만 · 5 0.75배 · 6 0.5배
@@ -1277,9 +1316,9 @@ function frame(now) {
       hit = pickClean();
       if (hit && hit.dist < 4) {
         const eff = (EFF[hit.cl.type] || {})[tool] ?? .3, best = BEST[hit.cl.type], bt = toolById(best);
-        cursorEl.dataset.tip = eff >= .9 ? '잘 닦인다' : `${bt.icon} ${bt.name}가 더 잘 맞아요`;
+        cursorEl.dataset.tip = eff >= .9 ? `잘 닦인다 · ${Math.min(99, Math.round(hit.cl.frac / (hit.cl.doneFrac || DONE_FRAC) * 100))}%` : `${bt.icon} ${bt.name}가 더 잘 맞아요`;
         document.querySelectorAll('.tool').forEach(b => b.classList.toggle('best', b.dataset.id === best && eff < .9));
-        if (ptr.down) { const hadDirt = dirtAt(hit.cl, hit.uv); erase(hit.cl, hit.uv, tool === 'rag' ? eff * (1 - .75 * smooth(.25, 1, rag.dirt)) : eff); if (tool === 'rag') { rag.dirt = Math.min(1, rag.dirt + .0045); if (rag.dirt > .7) tip('걸레가 새까맣다. 세숫대야를 걸레로 눌러 빨자', 2200); } if (tool === 'broom' && hit.cl.type === 'floor' && hadDirt) depositPile(hit.point, eff * 3); if (Math.random() < .55) puff(hit.point, hit.cl.type, eff > .5 ? 2 : 1); if (eff < .5) tip(`이 도구는 잘 안 닦인다. ${bt.name}(을)를 써 보자.`, 1800); }
+        if (ptr.down) { const hadDirt = dirtAt(hit.cl, hit.uv); if (hadDirt) lastGain = now; erase(hit.cl, hit.uv, tool === 'rag' ? eff * (1 - .75 * smooth(.25, 1, rag.dirt)) : eff, hit.point); if (tool === 'rag') { rag.dirt = Math.min(1, rag.dirt + .0045); if (rag.dirt > .7) tip('걸레가 새까맣다. 세숫대야를 걸레로 눌러 빨자', 2200); } if (tool === 'broom' && hit.cl.type === 'floor' && hadDirt) depositPile(hit.point, eff * 3); if (Math.random() < .55) puff(hit.point, hit.cl.type, eff > .5 ? 2 : 1); if (eff < .5) tip(`이 도구는 잘 안 닦인다. ${bt.name}(을)를 써 보자.`, 1800); }
       } else { hit = null; cursorEl.dataset.tip = ''; document.querySelectorAll('.tool.best').forEach(b => b.classList.remove('best')); }
     } else if (tool === 'hand') {
       const h = drag ? null : handPick(); hit = h || (drag ? {} : null);
@@ -1311,16 +1350,19 @@ function frame(now) {
     if (cl.finished && cl.fade > 0) { cl.fade = Math.max(0, cl.fade - dt * 1.6); cl.mesh.material.opacity = cl.fade; if (!cl.fade) cl.mesh.visible = false; }
   }
   if (any || (frameN++ % 20 === 0)) updateTasks();
+  if (title) titleStep(dt);
   updateBugs(dt, now); updateJunk(dt); updateParticles(dt); updateMotes(dt, now); updateTissues(dt); updatePiles(dt);
   ragMeterEl.style.width = (rag.dirt * 100) + '%'; ragMeterEl.style.background = rag.dirt > .7 ? '#c0603c' : rag.dirt > .4 ? '#d9a441' : '#8fbf6f'; animateWorld(dt, now); updateLighting(now, dt);
   gTotal += (W.rooms.reduce((s, x) => s + x.prog, 0) / W.rooms.length - gTotal) * Math.min(1, dt * 3);
+  if (title) gTotal = 0;
   const pct = Math.round(gTotal * 100); $('pct').textContent = pct + '%'; $('gauge').style.width = pct + '%';
+  if (pct !== warmPct) { if (started && pct > warmPct) { const w = $('warm'); w.classList.remove('up'); void w.offsetWidth; w.classList.add('up'); } warmPct = pct; }
   updatePulse(r); if (mapOpen) drawMap();
   if (lockedView() && !canLook()) releaseView();
-  introShot?.(camera);
+  introShot?.(camera); if (title && !introShot) titleShot(camera);
   poolLights?.(); if ((cpuRender || LITE || PERF.level >= 4) && started && !filmOpen) (cullRooms ||= roomCull(scene, W, player))();
   if(renderer) composer.render();
-  else if(started || introShot || filmOpen) cpuDraw(introShot ? 1 : Math.min(1.3,L.exposure*(.85+.35*(r.lightAmt||0)+.25*(r.open||0))));
+  else if(started || introShot || filmOpen) cpuDraw(introShot ? 1 : Math.min(1.3,L.exposure*(.85+.35*(r.lightAmt||0)+.25*(r.open||0)+.22*(r.progSm||0)*(1-(r.lightAmt||0)))));
   if (photoReq) { photoReq = false; try { canvas.toBlob(b => { if (!b) return; const u = URL.createObjectURL(b), el = document.createElement('a'); el.href = u; el.download = `남겨진방_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.png`; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); tip('📷 사진을 저장했어요 (다운로드 폴더)', 2600); }, 'image/png'); } catch (err) { console.warn('사진 저장 실패', err); } }
   requestAnimationFrame(frame);
 }
@@ -1332,10 +1374,12 @@ function updatePulse(r) {
       t = m ? `기억 조각 — ${m.place} · ${bearingTo(m.mesh.position.x, m.mesh.position.z)} · 손(1)으로 집기` : '기억 조각을 손(1)으로 집어 보세요';
     }
     else if (!r.complete && r.prog < .02 && started && r.door && !r.door.open) t = '어느 방부터 닦을지는 마음대로 — 장지문을 손(1)으로 열고 닫을 수 있어요 · 배치도(M)로 집 전체를 보세요';
+    else if (!r.complete && spotHint(r)) t = spotText;
     else if (r.id === 'geonneon' && r.memoryTaken && !r.openTarget) t = '창호를 손(1)으로 열어 새벽 바람을 들이세요';
     else if (W.bulbCrate?.revealed && !W.bulbCrate.taken) t = '전구 상자를 손(1)으로 챙기세요';
     else if (bulbsHeld > 0 && W.rooms.some(x => !x.bulbInstalled)) t = '천장 소켓을 눌러 방마다 전구를 달고 불을 켜세요';
     else if (W.rooms.some(x => x.bulbInstalled && !x.lightOn)) t = '천장 소켓을 다시 눌러 아직 어두운 방의 불을 켜세요';
+    else if (W.bulbCrate && !W.bulbCrate.taken) t = r.id === 'gwang' ? '무거운 자루와 쌀통을 손(1)으로 옮겨 보세요 — 쓸 만한 전구가 있을지도 몰라요' : r.complete ? '광에서 전구를 찾으면 방마다 불을 켤 수 있어요 · 배치도(M)로 길을 보세요' : '';
     else if (W.rooms.some(x => !x.bulbInstalled)) t = '방마다 천장에 전구를 달아 불을 켜세요';
   }
   el.style.display = t ? 'block' : 'none'; if (t) el.textContent = t;
@@ -1387,6 +1431,33 @@ function startFilmCanvas(list, each) {
 }
 
 let introShot = null;
+/* 시작 화면 배경: 진짜 안방이 먼지 낀 어둠에서 닦이고 불 켜진 방으로 바뀌는 모습을 되풀이해 보여 준다.
+   방의 상태는 잠깐 빌려 쓰고 titleEnd() 가 그대로 돌려놓는다. CPU 로 그리는 기기는 표지 그림(cover.jpg)만 쓴다. */
+let title = null;
+const TITLE_LOOP = 19, still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function titleStart() {
+  if (!renderer || started || TOUR || ['autostart', 'stage', 'solve', 'room', 'lights'].some(k => params.has(k))) return;
+  const r = W.rooms[0]; title = { r, t: 0, prog: r.prog, bulb: r.bulbInstalled, lit: r.lightOn, over: W.cleanables.filter(c => c.room === r && !c.finished && !c.hidden) };
+  $('start').classList.add('live');
+}
+function titleStep(dt) {
+  const { r, over } = title; title.t += dt; const t = title.t % TITLE_LOOP;
+  const k = still ? 1 : smooth(3, 6.5, t) * (1 - smooth(17, 18.6, t)), lit = still || (t > 6.8 && t < 17);
+  r.bulbInstalled = title.bulb || lit || r.lightAmt > .02; r.lightOn = title.lit || lit; r.prog = Math.max(title.prog, k); r.winSm = Math.max(r.winSm, k * .9);
+  for (const c of over) c.mesh.material.opacity = 1 - k;
+}
+function titleShot(cam) {
+  const wide = cam.aspect > 1, u = still ? .5 : .5 - .5 * Math.cos(title.t * .11);
+  cam.position.set(-1.15 - .5 * u, 1.42, 1.75 - .35 * u);
+  cam.lookAt(wide ? -5.6 + .3 * u : -3.5, wide ? 1.3 : .95, wide ? -1.5 : -2.2);   // 넓은 화면은 왼쪽 글자 칸을 비켜 장롱과 창이 오른쪽에 온다
+  ray.ray.origin.copy(cam.position); cam.getWorldDirection(ray.ray.direction); torch.target.position.copy(cam.position).addScaledVector(ray.ray.direction, 2.5); cam.updateMatrixWorld();
+}
+function titleEnd() {
+  document.body.classList.remove('titleMode'); if (!title) return;
+  const { r, over } = title; r.bulbInstalled = title.bulb; r.lightOn = title.lit; r.lightAmt = title.lit ? 1 : 0; r.prog = r.progSm = title.prog; r.winSm = 0; gTotal = 0;
+  for (const c of over) if (!c.finished) c.mesh.material.opacity = 1;
+  title = null;
+}
 function playIntro(done) {
   initAudio(); ac && ac.resume(); loadSfx();
   filmOpen = true;
@@ -1395,21 +1466,24 @@ function playIntro(done) {
     scene,
     audio: { pluck, playSfx },
     setShot(draw) { introShot = draw; },
-    onDone: () => {
+    onDone: skipped => {
+      if (done) stats.log('tutorial', { step: 'intro', result: skipped ? 'skip' : 'done' });
       filmOpen = false;
       camera.fov = fov;
       camera.updateProjectionMatrix();
       introShot = null;
       if (!done) return; // 설정에서 다시 볼 때는 위치 유지
-      { const [sx, sz] = blocked(-3.0, 0.5) ? freeSpot(W.rooms[0]) : [-3.0, 0.5]; player.set(sx, 1.5, sz); } yaw = 0; pitch = 0; // 가구 위에 서지 않게
+      { const [sx, sz] = blocked(-3.0, 0.5) ? freeSpot(W.rooms[0]) : [-3.0, 0.5]; player.set(sx, 1.5, sz); } yaw = 0; pitch = innerHeight < 560 ? -.24 : -.13; // 가구 위에 서지 않게, 창호지가 길잡이 칸에 가리지 않게
       done && done();
     },
   });
 }
-function enterGame() {
+const SEEN_TUT = () => { try { return localStorage.getItem('nb_tut') === 'done'; } catch { return false; } };
+function enterGame(again) {
+  document.body.classList.remove('titleMode'); lastGain = performance.now();
   if (blocked(player.x, player.z)) { const [sx, sz] = freeSpot(roomAt(player.x, player.z) || W.rooms[0]); player.set(sx, 1.5, sz); }
   roomAt(player.x, player.z).visited=true;
-  started = true; loadSfx().then(startAmbience); stats.enter(W.rooms); tutAuto(); queueEnding();
+  started = true; loadSfx().then(startAmbience); stats.enter(W.rooms); if (!again) tutAuto(); queueEnding();
   if (TOUR) caption('구경 모드 — 일곱 칸 안채를 모두 걸어 볼 수 있다. 장지문은 이미 열려 있다. 마음껏 걸어 보자.', 6500);
 }
 
@@ -1464,27 +1538,38 @@ async function runDemo(done) {
 }
 function begin(opts = {}) {
   const isContinue = !!(opts && opts.isContinue);
+  if (started || filmOpen || $('start').style.opacity === '0') return; titleEnd();
+  if (!isContinue && !SEEN_TUT()) setTool('duster');   // 첫 판은 먼지털이를 쥐고 창호지 앞에서 시작한다
   $('start').style.opacity = '0'; setTimeout(() => { $('start').style.display = 'none'; }, 1200); initAudio(); ac && ac.resume();
   if (TOUR || params.has('nointro')) { enterGame(); return; }
   if (params.has('demo')) { runDemo(() => { location.href = location.pathname + '?autostart=1&nointro'; }); return; }
   const afterStory = () => { enterGame(); };
   if (isContinue) {
-    if (params.has('noplan')) { enterGame(); return; }
-    playPlanIntro(W.rooms, { onEnter: () => enterGame() });
+    if (params.has('noplan')) { enterGame(true); return; }
+    playPlanIntro(W.rooms, { onEnter: () => enterGame(true) });
     return;
   }
   // 새 게임은 귀향 장면 직후 안방에서 시작한다.
   playIntro(afterStory);
 }
 const previewIntro = params.has('previewIntro');
-if (previewIntro) $('goPlay').textContent = '인트로 감상';
-$('start').addEventListener('click', () => {
-  if (previewIntro) {
-    if (!filmOpen) playIntro();
-    return;
-  }
-  begin();
-});
+// 저장이 있을 때는 바탕을 눌러도 아무 일도 없다. '처음부터'는 한 번 더 물어보고 저장을 지운다.
+let resumable = false, onFresh = () => {}, askNew = 0;
+const goPlay = $('goPlay');
+function drawStart(info) {
+  resumable = !!info; $('goContinue').style.display = info ? '' : 'none'; $('start').classList.toggle('saved', !!info);
+  goPlay.disabled = false; askNew = 0; goPlay.classList.toggle('first', !info); goPlay.textContent = previewIntro ? '인트로 감상' : info ? '처음부터 다시' : '플레이';
+  const el = $('saveInfo'); el.replaceChildren(); el.hidden = !info;
+  if (info) for (const s of info) { const x = document.createElement('span'); x.textContent = s; el.append(x); }
+  if (document.activeElement === document.body) (info ? $('goContinue') : goPlay).focus({ preventScroll: true });
+}
+function startNew() {
+  if (previewIntro) { if (!filmOpen) { titleEnd(); $('start').style.display = 'none'; playIntro(); } return; }
+  if (resumable && !askNew) { askNew = 1; goPlay.textContent = '저장을 지우고 새로 시작할까요?'; goPlay.classList.add('ask'); setTimeout(() => { if (askNew) { askNew = 0; goPlay.textContent = '처음부터 다시'; goPlay.classList.remove('ask'); } }, 5000); return; }
+  askNew = 0; goPlay.classList.remove('ask'); if (onFresh() !== false) begin();
+}
+goPlay.addEventListener('click', e => { e.stopPropagation(); startNew(); });
+$('start').addEventListener('click', () => { if (!resumable && !goPlay.disabled) startNew(); });
 $('goStage3')?.addEventListener('click', e => e.stopPropagation());
 $('goTour')?.addEventListener('click', e => e.stopPropagation());
 $('goDemo')?.addEventListener('click', e => e.stopPropagation());
@@ -1495,7 +1580,7 @@ basinBtn?.addEventListener('click', e => {
   updateBasinBtn();
 });
 updateBasinBtn();
-if (params.has('autostart')) { started = true; document.addEventListener('pointerdown', () => { initAudio(); ac && ac.resume(); loadSfx().then(startAmbience); }, { once: true }); $('start').style.display = 'none'; setTimeout(tutAuto, 0); }
+if (params.has('autostart')) { started = true; document.addEventListener('pointerdown', () => { initAudio(); ac && ac.resume(); loadSfx().then(startAmbience); }, { once: true }); $('start').style.display = 'none'; document.body.classList.remove('titleMode'); setTimeout(tutAuto, 0); }
 
 /* ============ 배치도 (M) ============ */
 const mapEl = $('mapov'), mapC = $('mapc'), mapX = mapC.getContext('2d');
@@ -1565,22 +1650,18 @@ mapEl.addEventListener('click', () => toggleMap(false));
 
 /* ============ 길잡이(튜토리얼) ============ */
 const TUT = [
+  { ev: 'clean', t: '창호지부터 닦아 보기', d: '먼지털이를 들고 있어요. 앞에 보이는 창호지에 대고 마우스를 누른 채 이리저리 문질러 보세요.' },
+  { ev: 'look', t: '둘러보기', d: '누르지 않고 마우스만 움직이면 고개가 돌아가요. Esc로 커서를 풀어요.' },
   { ev: 'move', t: '걸어 보기', d: 'W 앞 · S 뒤 · A/D 옆걸음. 손전등 불빛이 닿는 곳만 보여요.' },
-  { ev: 'look', t: '둘러보기', d: '화면을 클릭하고 마우스를 움직여 둘러보세요. Esc로 커서를 풀어요.' },
-  { ev: 'tool', t: '도구 고르기', d: '아래 도구 칸을 누르거나 숫자 1~9. 4번 먼지털이를 들어 보세요.' },
-  { ev: 'clean', t: '닦기', d: '거미줄·벽·가구에 대고 마우스를 누른 채 문질러요. 잘 맞는 도구는 초록으로 깜박여요.' },
+  { ev: 'tool', t: '도구 바꾸기', d: '더러운 곳마다 맞는 도구가 달라요. 숫자 3으로 걸레를 들고 장롱이나 경대를 닦아 보세요. 맞는 도구는 초록으로 깜박여요.' },
   { ev: 'drag', t: '가구 옮기기', d: '손(1)으로 가구·잡동사니·세숫대야를 끌어 어디든 옮겨요. 끄는 동안 R로 돌리고, 다른 가구 위에도 올릴 수 있어요. 옮기면 밑에 쌓인 먼지가 드러나요.' },
-  { ev: 'memory', t: '기억 조각', d: '방을 다 정리하면 빛나는 조각이 나타나요. 손(1)으로 집으세요.' },
-  { ev: 'door', t: '장지문 열기', d: '조각을 집으면 장지문이 열려요. 손(1)으로 눌러 다음 방으로.' },
-  { ev: 'map', t: '배치도', d: 'M 키로 집 전체 배치도를 볼 수 있어요. 길을 잃으면 열어 보세요.' },
 ];
 if (LITE) {   // 폰·패드에는 글쇠가 없으니 화면 단추 기준으로 안내한다
-  TUT[0].d = '왼쪽 ‘이동’ 단추를 누른 채 가고 싶은 쪽으로 밀어요. 손전등 불빛이 닿는 곳만 보여요.';
+  TUT[2].d = '왼쪽 ‘이동’ 단추를 누른 채 가고 싶은 쪽으로 밀어요. 손전등 불빛이 닿는 곳만 보여요.';
   TUT[1].d = '오른쪽 ‘시점’ 단추를 누른 채 밀거나, 손 도구로 빈 곳을 끌어 둘러보세요.';
-  TUT[2].d = '아래 도구 칸을 눌러 골라요. 먼지털이를 들어 보세요.';
-  TUT[3].d = '거미줄·벽·가구를 손가락으로 문질러요. 잘 맞는 도구는 초록으로 깜박여요.';
+  TUT[0].d = '먼지털이를 들고 있어요. 앞에 보이는 창호지를 손가락으로 이리저리 문질러 보세요.';
+  TUT[3].d = '더러운 곳마다 맞는 도구가 달라요. 아래에서 걸레를 골라 장롱이나 경대를 닦아 보세요. 맞는 도구는 초록으로 깜박여요.';
   TUT[4].d = '손 도구로 가구·잡동사니·세숫대야를 끌어 옮겨요. 끄는 동안 ‘회전’을 누르면 돌아가요. 옮기면 밑에 쌓인 먼지가 드러나요.';
-  TUT[7].d = '위의 ‘배치도’ 단추로 집 전체를 볼 수 있어요. 길을 잃으면 열어 보세요.';
   document.querySelector('#title small').textContent = '이동·시점 단추로 걷고 둘러보기 · 도구를 고르고 손가락으로 문지르기';
 }
 let tutIdx = -1, tutLock = false;
@@ -1592,7 +1673,7 @@ function tutRender() {
   const draw = () => {
     const done = tutIdx >= TUT.length, st = TUT[tutIdx], n = TUT.length;
     tutEl.classList.add('show');
-    tutEl.innerHTML = `<div class="seal">길</div><div class="tb"><h4>${done ? '이제 혼자서도 괜찮아요' : st.t}</h4><p>${done ? '방을 하나씩 밝히며 기억 조각을 모으세요. 부엌을 끝내면 대청 남쪽 문이 열려 마당으로 나갈 수 있고, 광에서 전구를 구해 방마다 달면 집이 깨어납니다.' : st.d}</p><div class="bt"><button id="tutRe">처음부터 (H)</button><div class="nav"><button id="tutPrev"${tutIdx <= 0 ? ' disabled' : ''}>이전</button><span class="cnt">${done ? n : tutIdx + 1}/${n}</span><button id="tutNext"${done ? ' disabled' : ''}>다음</button><button id="tutSkip">${done ? '닫기' : '건너뛰기'}</button><kbd>H</kbd></div></div></div>`;
+    tutEl.innerHTML = `<div class="seal">길</div><div class="tb"><h4>${done ? '이제 혼자서도 괜찮아요' : st.t}</h4><p>${done ? '왼쪽 청소 목록을 따라 방을 정리하면 기억 조각이 나타나요. 광에서 전구를 찾아 방마다 달면 집이 깨어납니다.' : st.d}</p><div class="bt"><button id="tutRe">처음부터 (H)</button><div class="nav"><button id="tutPrev"${tutIdx <= 0 ? ' disabled' : ''}>이전</button><span class="cnt">${done ? n : tutIdx + 1}/${n}</span><button id="tutNext"${done ? ' disabled' : ''}>다음</button><button id="tutSkip">${done ? '닫기' : '건너뛰기'}</button><kbd>H</kbd></div></div></div>`;
     $('tutSkip').onclick = e => { e.stopPropagation(); tutStop(); };
     $('tutRe').onclick = e => { e.stopPropagation(); tutStart(); };
     $('tutPrev').onclick = e => { e.stopPropagation(); tutStep(-1); };
@@ -1604,16 +1685,16 @@ function tutRender() {
 }
 function tutStep(d) { if (tutIdx < 0 || tutLock) return; const n = Math.max(0, Math.min(TUT.length - 1, tutIdx + d)); if (n === tutIdx) return; tutIdx = n; tutDist = tutLook = tutClean = 0; tutRender(); }
 function tutToggle() { if (tutIdx >= 0) tutStop(); else tutStart(); }
-function tutStart() { tutIdx = 0; tutDist = tutLook = tutClean = 0; tutLock = false; tutRender(); }
+function tutStart() { if (started && tool === 'hand') setTool('duster'); tutIdx = 0; tutDist = tutLook = tutClean = 0; tutLock = false; tutRender(); }
 function tutStop() { stats.guide(tutIdx >= TUT.length ? 'done' : 'skip'); tutIdx = -1; tutRender(); try { localStorage.setItem('nb_tut', 'done'); } catch {} }
 function tutEvent(name) {
   if (tutIdx < 0 || tutIdx >= TUT.length || tutLock || TUT[tutIdx].ev !== name) return;
-  tutLock = true; tutEl.classList.add('ok'); chime(740);
-  setTimeout(() => { tutIdx++; tutLock = false; tutEl.classList.remove('ok'); tutDist = tutLook = tutClean = 0; tutRender(); if (tutIdx >= TUT.length) setTimeout(() => { if (tutIdx >= TUT.length) tutStop(); }, 14000); }, 900);
+  tutLock = true; tutEl.classList.add('ok'); chime(740); stats.log('tutorial', { step: name, result: 'done' });
+  setTimeout(() => { tutIdx++; tutLock = false; tutEl.classList.remove('ok'); tutDist = tutLook = tutClean = 0; tutRender(); if (tutIdx >= TUT.length) setTimeout(() => { if (tutIdx >= TUT.length) tutStop(); }, 9000); }, 900);
 }
 $('tutBtn').addEventListener('click', e => { e.stopPropagation(); if (started) tutStart(); });
 $('tutBtn').addEventListener('pointerdown', e => e.stopPropagation());
-function tutAuto() { let seen = false; try { seen = localStorage.getItem('nb_tut') === 'done'; } catch {} if (!seen && !params.has('notut') && !params.has('tour') && !params.has('stage')) tutStart(); }
+function tutAuto() { if (!SEEN_TUT() && !params.has('notut') && !params.has('tour') && !params.has('stage')) tutStart(); }
 
 /* ============ 디버그 · 검증용 ============ */
 function forceRoom(r, f) {
@@ -1727,7 +1808,7 @@ if (params.has('lights')) window.__game.setLights(true);
   const snapshot = () => ({
     v: 2, t: Date.now(), bulbsHeld, memOrder: [...memOrder], bag: bag.map(i => i.id),
     court: W.courtDoor ? { open: !!W.courtDoor.open, locked: !!W.courtDoor.locked } : null,
-    room: roomAt(player.x, player.z).id,
+    room: roomAt(player.x, player.z).id, warm: warmPct,
     rooms: W.rooms.map(r => ({ id: r.id, complete: !!r.complete, mem: !!r.memoryTaken, bulb: !!r.bulbInstalled, lit: !!r.lightOn, door: r.door ? !!r.door.open : false, win: r.openTarget || 0 })),
     inroom: inRoomState(),
   });
@@ -1777,15 +1858,18 @@ if (params.has('lights')) window.__game.setLights(true);
     renderBag(); updateTasks(true);
   }
   const saved = previewIntro ? null : readSave();
-  if (saved) {
-    const b = $('goContinue'); b.style.display = ''; b.addEventListener('click', e => { e.stopPropagation(); applySave(saved); begin({ isContinue: true }); });
-    const n = saved.rooms.filter(r => r.complete).length; b.title = `정리한 방 ${n}/7`; b.textContent = `이어하기 (${n}/7)`;
-  }
-  if (!previewIntro) $('start').addEventListener('click', () => { try { localStorage.removeItem(SAVE_KEY); } catch {} });   // 이어하기 버튼은 이벤트를 막으므로 '새로 시작'만 여기로 온다
+  $('goContinue').addEventListener('click', e => {
+    e.stopPropagation(); if (started || filmOpen || $('start').style.opacity === '0') return;
+    if (wentOut) { wentOut = false; document.body.classList.remove('titleMode'); $('start').style.opacity = '0'; setTimeout(() => { $('start').style.display = 'none'; }, 700); started = true; return; }
+    if (saved) { titleEnd(); applySave(saved); begin({ isContinue: true }); }
+  });
+  onFresh = () => { try { localStorage.removeItem(SAVE_KEY); } catch {} if (wentOut) { location.href = location.pathname + '?noplan'; return false; } };
+  drawStart(saved && [(W.rooms.find(r => r.id === saved.room) || W.court).name, `정리한 방 ${saved.rooms.filter(r => r.complete).length}/7`, ...(saved.warm ? [`집의 온기 ${saved.warm}%`] : [])]);
   if (params.has('continue') && saved) applySave(saved);
   const testRun = previewIntro || ['autostart', 'stage', 'solve', 'tour', 'room', 'lights'].some(k => params.has(k)) && !params.has('continue');
   if (!testRun) window.addEventListener('pagehide', () => { if (started && !ended) writeSave(); });
   if (!testRun) { setInterval(() => { if (started && !ended && !modalOpen) writeSave(); }, 4000); document.addEventListener('visibilitychange', () => { if (document.hidden && started && !ended) writeSave(); }); }
+  titleStart();
   G.save = writeSave; G.load = () => { const s = readSave(); if (s) applySave(s); return !!s; }; G.snapshot = snapshot;
 }
 requestAnimationFrame(frame);

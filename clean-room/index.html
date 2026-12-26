@@ -78,11 +78,44 @@
   #roomname{left:50%;top:34%;transform:translate(-50%,0);font-size:38px;font-weight:900;letter-spacing:.2em;opacity:0;transition:opacity 1.2s;text-align:center}
   #roomname.show{opacity:.95}
   #roomname small{display:block;font-size:13px;letter-spacing:.3em;color:var(--gold);font-weight:400;margin-top:6px}
-  #start,#end{position:fixed;inset:0;z-index:20;display:grid;place-items:center;text-align:center;background:rgba(3,2,2,.92);cursor:pointer;transition:opacity 1.2s}
-  #start h2,#end h2{font-size:clamp(34px,6vw,60px);margin:6px 0;font-weight:900}
-  #start p,#end p{color:var(--muted);line-height:1.95;font-size:15.5px;margin:4px 0}
-  #start .pro{margin:18px auto 6px;max-width:560px;color:#e9dcc4;font-size:17px;line-height:2}
-  #start .go{display:inline-block;margin-top:22px;padding:12px 30px;border:1px solid var(--gold);border-radius:999px;color:var(--gold);font-size:15px;letter-spacing:.2em}
+  /* 시작 화면: 불러오는 동안과 CPU 기기에서는 표지 그림, 준비되면(.live) 뒤에 진짜 방이 보인다 */
+  #start{position:fixed;inset:0;z-index:20;isolation:isolate;overflow:auto;display:flex;align-items:center;transition:opacity .7s;background:none;word-break:keep-all}
+  #start::before,#start::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none}
+  #start::before{background:#0b0806 url(./cover.jpg) 68% center/cover;transition:opacity 1.6s}
+  #start.live::before{opacity:0}
+  #start::after{background:linear-gradient(90deg,rgba(8,5,3,.9),rgba(8,5,3,.68) 34%,rgba(8,5,3,.12) 66%,rgba(8,5,3,.2))}
+  #start .panel{width:min(540px,100%);padding:28px 24px 28px clamp(24px,6vw,92px);margin:auto 0;text-shadow:0 2px 14px #000}
+  #start .kick{letter-spacing:.3em;color:var(--gold);font-size:12.5px}
+  #start h2{font-size:clamp(42px,6.4vw,78px);line-height:1.1;margin:8px 0 12px;font-weight:900}
+  #start h2:lang(en){font-size:clamp(34px,3.7vw,46px);letter-spacing:-.02em}
+  #start .pitch{font-size:clamp(16px,1.6vw,20px);line-height:1.6;margin:0;color:#fff1d8;font-weight:600}
+  #start .pro{margin:14px 0 0;color:#d9c7a8;font-size:14px;line-height:1.85}
+  #start .acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:26px}
+  #start .go{min-height:54px;padding:0 28px;border:1.5px solid rgba(227,179,78,.75);border-radius:999px;background:rgba(18,11,6,.72);color:#ffe3a8;font-size:16px;font-weight:700;cursor:pointer}
+  #start .go.first{min-width:190px;border-color:#f0c264;background:linear-gradient(#f3c768,#dc9f3c);color:#25170a;font-size:19px;font-weight:800;box-shadow:0 6px 30px rgba(227,160,60,.35)}
+  #start .go:hover{filter:brightness(1.12)}
+  #start .go:focus-visible{outline:3px solid #fff1d2;outline-offset:3px}
+  #start .go:disabled{background:rgba(18,11,6,.72);color:#cdb894;border-color:rgba(227,179,78,.35);box-shadow:none;cursor:progress;filter:none;font-size:16px}
+  #start .go.ask{border-color:#e07840;color:#ffc9a4;background:rgba(60,20,8,.85)}
+  #saveInfo{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:20px;font-size:14px;color:#ffe3a8}
+  #saveInfo[hidden]{display:none}
+  #saveInfo span+span::before{content:"·";margin-right:14px;color:#a98c5f}
+  #saveInfo:not([hidden])+.acts{margin-top:10px}
+  #start .credit{position:fixed;right:14px;bottom:10px;font-size:11px;color:#c9b99f;opacity:.75;text-shadow:0 1px 4px #000;pointer-events:none}
+  #start.saved .pro{display:none}
+  @media(max-height:560px){#start .pro{display:none}#start h2{font-size:40px;margin:4px 0 8px}#start .panel{padding-top:12px;padding-bottom:12px}#start .acts{margin-top:16px}#start .go{min-height:48px}}
+  @media(max-aspect-ratio:1/1){#start{align-items:flex-end}#start::before{background-position:78% center}#start::after{background:linear-gradient(0deg,rgba(8,5,3,.95),rgba(8,5,3,.8) 40%,rgba(8,5,3,.1) 72%,rgba(8,5,3,.3))}#start .panel{width:100%;margin:auto 0 0;padding:24px 24px 44px}#start .go{flex:1 1 auto}}
+  body.titleMode :is(.hud,#topBtns,#tools,#basinBtn,#cursor,#pulse,#touchPads,#vig,#setPanel,#lightPanel){visibility:hidden!important}
+  #warm.up .pct{animation:warmup .9s}
+  #warm.up .gauge{animation:warmglow .9s}
+  @keyframes warmup{30%{transform:scale(1.28);color:#ffe29a;text-shadow:0 0 18px #ffb84a}}
+  @keyframes warmglow{30%{box-shadow:0 0 18px rgba(255,190,90,.9)}}
+  #warm .pct{display:inline-block;transform-origin:right center}
+  @media(max-height:560px){#tut{padding:7px 12px 7px 9px;gap:9px}#tut.show{align-items:center}#tut .seal{width:26px;height:26px;font-size:14px;margin:0}#tut h4{font-size:13px;margin:0}#tut p{font-size:12.5px;line-height:1.4}#tut .tb{padding-right:74px}#tut .bt{position:absolute;right:0;top:50%;transform:translateY(-50%);margin:0}#tut :is(#tutRe,#tutPrev,#tutNext,kbd){display:none}#tut #tutSkip{padding:10px 4px}#tut .bt .nav{gap:8px}}
+  .t .tl{flex:none;min-width:17px;font-size:13px;line-height:1}
+  #end{position:fixed;inset:0;z-index:20;display:grid;place-items:center;text-align:center;background:rgba(3,2,2,.92);cursor:pointer;transition:opacity 1.2s}
+  #end h2{font-size:clamp(34px,6vw,60px);margin:6px 0;font-weight:900}
+  #end p{color:var(--muted);line-height:1.95;font-size:15.5px;margin:4px 0}
   #end{display:none;opacity:0}
   #end.show{display:grid;opacity:1;background:rgba(20,12,6,.6);backdrop-filter:blur(3px)}
   #end .card{padding:30px 44px;background:rgba(24,15,8,.9);border:1px solid rgba(227,179,78,.55);border-radius:18px;max-width:580px}
@@ -129,7 +162,6 @@
   #setPanel .srow{display:grid;grid-template-columns:86px 1fr 38px;align-items:center;gap:8px;margin:9px 0}
   #setPanel button{margin:6px 6px 0 0;padding:6px 12px;border:1px solid rgba(255,230,180,.4);background:rgba(20,12,6,.7);color:var(--ink);border-radius:999px;font-size:12px;cursor:pointer}
   #setPanel button:hover{border-color:var(--gold);color:var(--gold)}
-  #start .go2{margin-left:12px}
   #tasks.off{display:none}
   #mapov{position:fixed;inset:0;z-index:17;display:none;place-items:center;background:rgba(4,3,2,.78);backdrop-filter:blur(3px)}
   #mapov.show{display:grid}
@@ -211,7 +243,7 @@ body:has(#touchPads) #tools{max-width:116vw;overflow-x:auto;justify-content:flex
  body:has(#touchPads) #tasks{top:188px}
 }
 </style></head>
-<body>
+<body class="titleMode">
 <canvas id="c"></canvas>
 <div id="vig"></div>
 <div id="cursor" data-tip=""><span class="ic"></span></div>
@@ -245,13 +277,14 @@ body:has(#touchPads) #tools{max-width:116vw;overflow-x:auto;justify-content:flex
 <button id="basinBtn" type="button">세숫대야 놓기</button>
 <div id="pulse"></div>
 
-<div id="start"><div>
-<small style="display:block;color:#c9b99f;font-size:11px;margin-bottom:16px">3D · VARCO (varco.ai) · Adapted for The Room Left Behind</small>
-  <div style="letter-spacing:.4em;color:var(--gold);font-size:12px">한국 옛집 기억 정리</div>
+<div id="start"><div class="panel">
+  <div class="kick">한국 옛집 기억 정리</div>
   <h2 class="serif">남겨진 방</h2>
+  <p class="pitch">먼지를 닦고, 기억 조각을 찾아, 어두운 일곱 방에 다시 불을 켜세요.</p>
   <div class="pro serif" id="prologue"></div>
-  <span class="go" id="goPlay">플레이</span><span class="go go2" id="goContinue" style="display:none">이어하기</span>
-</div></div>
+  <div id="saveInfo" hidden></div>
+  <div class="acts"><button type="button" class="go first" id="goContinue" style="display:none">이어하기</button><button type="button" class="go first" id="goPlay" disabled>불러오는 중…</button></div>
+</div><small class="credit">3D · VARCO (varco.ai) · Adapted for The Room Left Behind</small></div>
 
 <div id="modal"><div class="card"><div id="mKick" style="letter-spacing:.3em;color:var(--gold);font-size:12px">기억 조각</div><h2 class="serif" id="mTitle" style="font-size:28px;margin:6px 0 10px"></h2><div class="serif" id="mBody"></div><p style="font-size:12px;color:var(--muted);margin-top:14px">클릭해서 닫기</p></div></div>
 
@@ -283,7 +316,7 @@ body:has(#touchPads) #tools{max-width:116vw;overflow-x:auto;justify-content:flex
 </div></div>
 
 <script type="module">
-import('./main.js?v=ctl3').catch(error => {
+import('./main.js?v=start1').catch(error => {
   console.error('게임 초기화 실패', error);
   const panel = document.createElement('div');
   panel.setAttribute('role', 'alert');

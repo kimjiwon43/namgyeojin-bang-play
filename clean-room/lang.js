@@ -56,7 +56,7 @@ if (LANG !== 'ko') {
       const v = n.nodeValue;
       if (HANGUL.test(v)) { const t = tr(v); if (t !== v) n.nodeValue = t; }
     } else if (n.nodeType === 1) {
-      for (const a of ['title', 'placeholder', 'aria-label']) {
+      for (const a of ['title', 'placeholder', 'aria-label', 'data-tip']) {
         const v = n.getAttribute && n.getAttribute(a);
         if (v && HANGUL.test(v)) { const t=tr(v); if (t!==v) n.setAttribute(a,t); }
       }
@@ -72,7 +72,7 @@ if (LANG !== 'ko') {
         else if (m.type === 'attributes') fixNode(m.target);
         else for (const n of m.addedNodes) fixNode(n);
       }
-    }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['title', 'aria-label'] });
+    }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['title', 'aria-label', 'data-tip'] });
   };
   if (document.body) start(); else addEventListener('DOMContentLoaded', start);
 }

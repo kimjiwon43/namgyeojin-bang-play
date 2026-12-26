@@ -143,7 +143,7 @@ export function teaSet(scene) {
     update(t) {
       for(const {wisp,x,z,phase} of steam){
         const u=(t*.46+phase)%1;
-        wisp.visible=t<13.1; wisp.rotation.x=-.57;
+        wisp.visible=t<9.8; wisp.rotation.x=-.57;
         wisp.material.opacity=.047*Math.sin(u*Math.PI)*(1-u);
         wisp.scale.set(.018+u*.046,.036+u*.055,1);
         wisp.position.set(x+.013*Math.sin(9*u-2*t+20*x)+.018*u*u,.064+.142*u,z+.009*Math.cos(t+7*u));

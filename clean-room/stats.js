@@ -16,6 +16,7 @@ export const stats = {
   room(r) { if (!rooms || r.counted) return; r.counted = true; m.end('win', { room: r.id }); next(); },
   guide(result) { if (tut) return; tut = true; m.log('tutorial', { step: 'guide', result }); },
   ending() { m.log('ending'); },
+  log(event, props) { m.log(event, props); },
   // 광고가 있는 곳(원스토어 앱)에서만 부르고, 결과를 남긴다
   async ad(place) { if (!window.__storeAd) return; const ok = await window.__storeAd(); if (ok) m.log('ad', { kind: 'interstitial', result: 'shown', place }); }
 };
