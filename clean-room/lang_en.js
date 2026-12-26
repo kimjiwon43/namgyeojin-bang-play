@@ -1,5 +1,28 @@
 // 영어 번역 사전 (자동 생성 파일 아님: tools/mk_lang.py 로 만들었고 직접 고쳐도 된다)
 export const EN = {
+"WASD 걷기 · 클릭 후 마우스로 둘러보기 · V 자유 커서 / Esc 커서 해제 · 1~9 도구 선택": "WASD to walk · click, then move the mouse to look · V free cursor / Esc release cursor · 1–9 tools",
+"🎬 오프닝 스토리": "🎬 Opening story",
+"현관 대문": "Front gate",
+"플레이를 종료하시겠습니까?": "Leave the house for now?",
+"현재까지의 진행 상황이 자동으로 저장되며,": "Your progress is saved automatically,",
+"다음에 이어하기로 계속할 수 있습니다.": "so you can continue next time.",
+"예 · 저장 후 종료": "Yes · save and leave",
+"아니오 · 계속하기": "No · keep playing",
+"무거운 자루와 쌀통을 손(1)으로 옮겨 보세요 — 쓸 만한 전구가 있을지도 몰라요": "Try moving the heavy sacks and rice chest with the hand (1) — there may be usable bulbs",
+"광에서 전구를 찾으면 방마다 불을 켤 수 있어요 · 배치도(M)로 길을 보세요": "Find the bulbs in the storehouse to light every room · check the map (M) for the way",
+"먼지를 닦고, 기억 조각을 찾아, 어두운 일곱 방에 다시 불을 켜세요.": "Wipe away the dust, find the pieces of memory, and light seven dark rooms again.",
+"불러오는 중…": "Loading…",
+"처음부터 다시": "Start over",
+"저장을 지우고 새로 시작할까요?": "Erase the save and start over?",
+"정리를 마쳤다": "All cleaned up",
+"창호지부터 닦아 보기": "Start with the paper window",
+"먼지털이를 들고 있어요. 앞에 보이는 창호지에 대고 마우스를 누른 채 이리저리 문질러 보세요.": "You're holding the duster. Aim at the paper window ahead, hold the mouse button and rub back and forth.",
+"먼지털이를 들고 있어요. 앞에 보이는 창호지를 손가락으로 이리저리 문질러 보세요.": "You're holding the duster. Rub the paper window ahead back and forth with your finger.",
+"누르지 않고 마우스만 움직이면 고개가 돌아가요. Esc로 커서를 풀어요.": "Move the mouse without pressing to look around. Esc frees the cursor.",
+"도구 바꾸기": "Switch tools",
+"더러운 곳마다 맞는 도구가 달라요. 숫자 3으로 걸레를 들고 장롱이나 경대를 닦아 보세요. 맞는 도구는 초록으로 깜박여요.": "Each kind of dirt needs its own tool. Press 3 for the rag and wipe the wardrobe or dressing table. The right tool blinks green.",
+"더러운 곳마다 맞는 도구가 달라요. 아래에서 걸레를 골라 장롱이나 경대를 닦아 보세요. 맞는 도구는 초록으로 깜박여요.": "Each kind of dirt needs its own tool. Pick the rag below and wipe the wardrobe or dressing table. The right tool blinks green.",
+"왼쪽 청소 목록을 따라 방을 정리하면 기억 조각이 나타나요. 광에서 전구를 찾아 방마다 달면 집이 깨어납니다.": "Follow the task list on the left; when a room is clean, a piece of memory appears. Find the bulbs in the storehouse and hang one in every room to wake the house.",
 "안방": "Anbang",
 "거실 · 대청마루": "Daecheong (great hall)",
 "대청마루": "Daecheong",
@@ -88,6 +111,9 @@ export const EN = {
 "전체 음량": "Volume",
 "시점 속도": "Look speed",
 "전체화면 켜기/끄기": "Toggle fullscreen",
+"익명 플레이 통계: 켜짐": "Anonymous play statistics: on",
+"익명 플레이 통계: 꺼짐": "Anonymous play statistics: off",
+"개인정보 안내": "Privacy",
 "저장 지우고 새로 시작": "Erase save & start over",
 "⚙ 설정": "⚙ Settings",
 "🗺 배치도 (M)": "🗺 Map (M)",
@@ -254,6 +280,7 @@ export const EN = {
 "전구를 달아 밝히기": "Hang bulbs and light rooms",
 "방을 모두 닦으면 이야기 조각이 나타나고, 찾은 전구를 천장 소켓에 달면 방이 환해집니다. 일곱 칸을 밝혀 보세요.": "When a room is fully clean a story piece appears; hang a bulb in the ceiling socket and the room brightens. Try lighting all seven rooms.",
 "왼쪽 ‘이동’ 단추를 누른 채 가고 싶은 쪽으로 밀어요. 손전등 불빛이 닿는 곳만 보여요.": "Hold the Move button on the left and push toward where you want to go. Only what your flashlight reaches is visible.",
+"벽이나 빈 곳을 끌면 둘러볼 수 있어요 · Q / E 로도 돌아요": "Drag a wall or an empty spot to look around · Q / E also turn",
 "오른쪽 ‘시점’ 단추를 누른 채 밀거나, 손 도구로 빈 곳을 끌어 둘러보세요.": "Hold the Look button on the right and push, or drag an empty spot with the Hand tool.",
 "아래 도구 칸을 눌러 골라요. 먼지털이를 들어 보세요.": "Tap a tool below to pick it up. Try the duster.",
 "거미줄·벽·가구를 손가락으로 문질러요. 잘 맞는 도구는 초록으로 깜박여요.": "Rub webs, walls and furniture with your finger. The best tool blinks green.",
@@ -422,6 +449,22 @@ export const EN = {
 "높음": "High"
 };
 export const PAT = [
+[
+"^깨끗해졌다 · 이 방 (\\d+)%$",
+"Clean! · This room $1%"
+],
+[
+"^잘 닦인다 · (\\d+)%$",
+"Cleaning well · $1%"
+],
+[
+"^집의 온기 (\\d+)%$",
+"Warmth of the house $1%"
+],
+[
+"^남은 곳 — (.+) · (\\S+(?: \\S+)?) · (\\S+)$",
+"Still to do — $1 · $2 · $3"
+],
 [
 "^(\\d+)마리 남았다 — 죽은 벌레는 휴지\\(8\\)로 싸서 버리자$",
 "$1 left — wrap the dead ones in tissue (8) and throw them away"

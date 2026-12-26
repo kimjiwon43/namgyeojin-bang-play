@@ -64,7 +64,7 @@ public final class GameActivity extends ComponentActivity {
                 new AlertDialog.Builder(GameActivity.this).setMessage(R.string.quit).setNegativeButton(R.string.stay, null).setPositiveButton(R.string.leave, (d, i) -> finish()).show();
             }
         });
-        game.loadUrl("https://" + WebViewAssetLoader.DEFAULT_DOMAIN + "/assets/clean-room/index.html?touch");
+        game.loadUrl("https://" + WebViewAssetLoader.DEFAULT_DOMAIN + "/assets/clean-room/index.html?touch&qa=1");
     }
 
     @SuppressWarnings("deprecation")
