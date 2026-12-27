@@ -33,7 +33,7 @@ export const EN = {
 "건넌방": "Geonneonbang",
 "마당": "Courtyard",
 "현관": "Entrance",
-"청 주": "Cheongju",
+"간 장": "Soy sauce",
 "자개장": "mother-of-pearl wardrobe",
 "경대": "dressing table",
 "소반": "small dining table",
