@@ -231,7 +231,7 @@ body:has(#touchPads) #tasks,body:has(#touchPads) #tools{scrollbar-width:none}
 body:has(#touchPads) #tasks{top:56px;bottom:auto;max-height:calc(100dvh - 266px);max-width:23vw;overflow:auto;pointer-events:auto;touch-action:pan-y}
 body:has(#touchPads) #tut{width:calc(100vw - 232px);max-height:46dvh;overflow:auto}
 @media(orientation:portrait){
- body:has(#touchPads) #tut{width:92vw;bottom:214px}
+ body:has(#touchPads) #tut{width:92vw;bottom:236px}
  body:has(#touchPads) #tasks{top:145px;max-width:48vw;max-height:23dvh}
  body:has(#touchPads) #topBtns{display:flex;flex-wrap:wrap;max-width:94vw}
 }
@@ -239,6 +239,13 @@ body:has(#touchPads) #tools{max-width:116vw;overflow-x:auto;justify-content:flex
 @media(min-height:601px){body:has(#touchPads) #tasks{top:96px}}
 @media(max-width:760px) and (orientation:portrait){
  body:has(#touchPads) #title small{display:none}
+ /* 좁은 세로 화면: 제목·온기 막대·버튼이 서로 겹치지 않게 */
+ #title{top:calc(14px + var(--bar,0px));max-width:calc(60vw - 48px)}
+ #title .k{font-size:10px;letter-spacing:.02em;white-space:nowrap}
+ #title h1{font-size:18px;white-space:nowrap}
+ #warm{top:calc(8px + var(--bar,0px));right:14px;width:40vw}
+ #warm .row{font-size:11px;line-height:1.15;align-items:center}
+ #warm .pct{font-size:22px}
  body:has(#touchPads) #bag{top:140px}
  body:has(#touchPads) #tasks{top:188px}
 }
