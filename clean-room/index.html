@@ -24,6 +24,8 @@
   #vig{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse 75% 70% at 50% 50%,transparent 35%,rgba(0,0,0,.85) 100%)}
   #cursor{position:fixed;left:0;top:0;width:46px;height:46px;margin:-23px 0 0 -23px;border:2px solid rgba(255,236,200,.7);
     border-radius:50%;pointer-events:none;z-index:9;transition:width .12s,height .12s,margin .12s,border-color .12s,background .12s;box-shadow:0 0 14px rgba(255,220,150,.25)}
+  /* 폰에서는 화면을 한 번 만지기 전까지 커서 자리가 정해지지 않는다. 그때까지 왼쪽 위에 걸쳐 보이지 않게 숨긴다 */
+  #cursor:not([style*="transform"]){visibility:hidden}
   #cursor.hot{border-color:var(--gold);background:rgba(227,179,78,.12)}
   #cursor.down{width:38px;height:38px;margin:-19px 0 0 -19px;background:rgba(227,179,78,.25)}
   #cursor::after{content:attr(data-tip);position:absolute;left:54px;top:12px;white-space:nowrap;font-size:12.5px;color:var(--gold);text-shadow:0 1px 6px #000}
