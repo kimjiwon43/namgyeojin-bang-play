@@ -51,8 +51,8 @@ export function roomCull(scene, W, player) {
     for (const o of scene.children) {
       if (o.isLight || o.isCamera || o.isPoints || o.isSprite || keep.has(o)) continue;
       let i = info.get(o); if (!i || (i.wait && --i.wait === 0)) { const p = probe(o); i = p || { none: true }; i.wait = 6; info.set(o, i); }
-      const r = i.none || i.big ? null : at(o.position.x + i.dx, o.position.z + i.dz);
-      const want = !r || seen.has(r) ? 0 : 1;
+      const px = o.position.x + i.dx, pz = o.position.z + i.dz, r = i.none || i.big ? null : at(px, pz);
+      const want = !r || seen.has(r) || [...seen].some(q => px > q.x0 - .4 && px < q.x1 + .4 && pz > q.z0 - .4 && pz < q.z1 + .4) ? 0 : 1; // 문틀·벽 두께처럼 경계에 걸친 것은 남긴다
       if (now.get(o) !== want || i.wait === 6) { now.set(o, want); o.traverse(q => { if (!q.isLight) q.layers.set(want); }); }
     }
   };

@@ -225,7 +225,7 @@ export function makeCpuRenderer(canvas, scene, camera) {
       if (instance >= 0 && m.color) { const q = o.instanceColor; tint.copy(m.color); tint.r *= q.getX(instance); tint.g *= q.getY(instance); tint.b *= q.getZ(instance); hex = tint.getHex(THREE.SRGBColorSpace); }
       cr = (hex >> 16) / 255; cg = (hex >> 8 & 255) / 255; cb = (hex & 255) / 255;
       cut = sheet ? 100 : T && T.alpha && m.alphaTest > 0 ? m.alphaTest * 255 : 0;
-      blendMode = masking ? 4 : m.blending === THREE.AdditiveBlending ? 2 : m.transparent && (op < .99 || T?.alpha) ? 1 : 0;
+      blendMode = masking ? 4 : m.blending === THREE.AdditiveBlending ? 2 : (m.transparent || m.blending === THREE.CustomBlending) && (op < .99 || T?.alpha) ? 1 : 0;
       const side = m.side, unlit = !!m.isMeshBasicMaterial, mp = sheet ? null : m.map;
       const rx = mp ? mp.repeat.x : 1, ry = mp ? mp.repeat.y : 1, ox = mp ? mp.offset.x : 0, oy = mp ? mp.offset.y : 0;
       const range = sheet ? { start: 0, count: Infinity } : o.geometry.drawRange, from = Math.max(gr ? gr.start : 0, range.start), to = Math.min(idx.length, gr ? gr.start + gr.count : idx.length, range.start + range.count);

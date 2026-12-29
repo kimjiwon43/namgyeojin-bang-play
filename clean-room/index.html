@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="manifest" href="./app.webmanifest">
+<link rel="icon" type="image/png" href="./window192.png">
 <link rel="apple-touch-icon" href="./window192.png">
 <meta name="theme-color" content="#352419">
 <title>남겨진 방 — 어둠에서 밝은 집으로</title>
@@ -215,6 +216,53 @@ body.tutOn :is(#hint,#tasks,#pulse,#basinBtn){visibility:hidden}
   #tasks{bottom:88px;max-height:calc(100vh - 190px);overflow:auto;pointer-events:auto}
 }
 </style>
+<style>
+/* 화면 정리(2026-12-29): 선 아이콘, 얇은 도구 막대, 글자는 배경에 바로 */
+.ico{width:1.15em;height:1.15em;vertical-align:-.22em;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+#topBtns{top:calc(76px + var(--bar,0px));gap:8px}
+#topBtns button{position:relative;width:40px;height:40px;padding:0;border-radius:50%;border-color:rgba(255,230,180,.28);background:rgba(16,10,6,.6);font-size:19px;display:grid;place-items:center;transition:.15s}
+#topBtns button.dim{opacity:.55}
+#topBtns kbd{position:absolute;right:-3px;bottom:-3px;min-width:15px;height:15px;font:600 9px/15px var(--font-ui);border-radius:4px;background:#2b1d11;color:#d9bf93;border:1px solid rgba(255,230,180,.25);box-sizing:content-box}
+#topBtns em{position:absolute;top:46px;left:50%;transform:translateX(-50%);font:500 11.5px var(--font-ui);white-space:nowrap;padding:4px 9px;border-radius:7px;background:rgba(14,9,5,.92);color:var(--ink);opacity:0;pointer-events:none;transition:opacity .15s}
+#topBtns button:last-child em{left:auto;right:0;transform:none}
+#topBtns button:hover em,#topBtns button:focus-visible em{opacity:1}
+#tools{gap:2px;padding:7px 12px;border-radius:20px;border-color:rgba(255,230,180,.14);background:rgba(14,9,5,.62)}
+.tool{width:64px;border-color:transparent;background:none;color:#cdbb9d;border-radius:14px;padding:7px 0 6px}
+.tool .e{font-size:27px;line-height:1.15;height:32px}
+.tool:hover{color:var(--ink);border-color:rgba(255,230,180,.25)}
+.tool.on{color:#ffe0a0;border-color:rgba(227,179,78,.75);background:rgba(227,179,78,.13);box-shadow:none}
+#cursor .ic{font-size:20px;color:#ffe9c4}
+#title,#hint{transition:opacity 1.6s}
+body.settled :is(#title,#hint){opacity:0}
+#tasks{gap:7px}
+#tasks .rn{font-size:15px;letter-spacing:.06em;font-weight:700;margin-bottom:4px}
+.t .d{width:14px;height:14px;border-width:1.3px;border-color:rgba(230,205,165,.55);font-size:9px}
+.t .tl{color:#d9b877;font-size:15px}
+.t.done{animation:tdone .9s 1.6s ease forwards}
+@keyframes tdone{from{max-height:70px}to{opacity:0;max-height:0;margin-top:-7px;overflow:hidden}}
+.t{line-height:1.35}
+.tool{white-space:nowrap;min-width:64px;width:auto;padding-left:5px;padding-right:5px;font-size:11px}
+#setPanel input[type=range]{accent-color:#e3b34e}
+#bag{color:#e9dcc4}
+#bag .bi{color:#ffe0a0;font-size:17px;border-color:rgba(255,230,180,.25)}
+#warm .gauge{height:4px;border:0;background:rgba(255,235,200,.16)}
+#warm .pct{font-size:24px}
+#tasks{left:0;padding:22px 60px 22px 22px}
+#tasks::before,#bag::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,rgba(12,7,4,.66),rgba(12,7,4,.45) 60%,transparent);-webkit-mask:linear-gradient(transparent,#000 24px,#000 calc(100% - 24px),transparent);mask:linear-gradient(transparent,#000 24px,#000 calc(100% - 24px),transparent)}
+#tasks:not(:has(.t:not(.done)))::before{opacity:0}
+#bag::before{background:linear-gradient(270deg,rgba(12,7,4,.66),rgba(12,7,4,.4) 60%,transparent)}
+body:has(#touchPads) #tasks::before{display:none}
+
+#bag{right:0;top:calc(118px + var(--bar,0px));padding:20px 22px 20px 70px}
+@media(max-height:560px){#bag{top:calc(92px + var(--bar,0px));padding:8px 14px}body:has(#touchPads) #bag small{display:none}}
+#bag small{color:#e0cba6}
+#title small,#hint{color:#e6d5b6;text-shadow:0 1px 3px #000,0 0 10px #000}
+#warm .row{color:#f0dfc0}
+body:has(#touchPads) #tasks{left:0;padding:6px 10px 6px 14px}
+
+@media(max-height:610px),(max-width:900px){#topBtns{top:calc(61px + var(--bar,0px))}#topBtns button{width:36px;height:36px;font-size:17px;padding:0}#topBtns kbd{display:none}}
+body:has(#touchPads) #topBtns kbd{display:none}
+</style>
 <script type="importmap">{"imports":{"three":"../vendor/three.module.js","three/addons/":"../vendor/jsm/"}}</script>
 <style>
 #c,#touchPads button{touch-action:none}
@@ -260,11 +308,10 @@ body:has(#touchPads) #tools{max-width:116vw;overflow-x:auto;justify-content:flex
 <div class="hud" id="title"><div class="k">한국 옛집 기억 정리</div><h1 class="serif">남겨진 방</h1><small>WASD 걷기 · 클릭 후 마우스로 둘러보기 · V 자유 커서 / Esc 커서 해제 · 1~9 도구 선택</small></div>
 <div class="hud" id="warm"><div class="row"><span>집의 온기</span><span class="pct serif" id="pct">0%</span></div><div class="gauge"><i id="gauge"></i></div></div>
 <div id="topBtns">
-  <button id="setBtn" type="button">⚙ 설정</button>
-  <button id="taskBtn" type="button">📋 청소 목록 (L)</button>
-  <button id="tutBtn" type="button">❔ 길잡이 (H)</button>
-  <button id="mapBtn" type="button">🗺 배치도 (M)</button>
-  <button id="gear" type="button">💡 조명 설정</button>
+  <button id="mapBtn" type="button" aria-label="배치도">🗺<kbd>M</kbd><em>배치도</em></button>
+  <button id="taskBtn" type="button" aria-label="청소 목록">📋<kbd>L</kbd><em>청소 목록</em></button>
+  <button id="tutBtn" type="button" aria-label="길잡이">❔<kbd>H</kbd><em>길잡이</em></button>
+  <button id="setBtn" type="button" aria-label="설정">⚙<em>설정</em></button>
 </div>
 <div id="lightPanel"><h3>조명 설정</h3><div id="lightRows"></div>
   <div class="presets"><button data-p="dark">어둡게</button><button data-p="base">기본</button><button data-p="bright">밝게</button></div></div>
@@ -272,7 +319,7 @@ body:has(#touchPads) #tools{max-width:116vw;overflow-x:auto;justify-content:flex
   <div class="srow"><span>전체 음량</span><input id="setVol" type="range" min="0" max="1" step=".05"><b id="setVolV"></b></div>
   <div class="srow"><span>그래픽 품질</span><select id="setQual"><option value="auto">자동</option><option value="low">낮음</option><option value="mid">보통</option><option value="high">높음</option></select></div>
   <div class="srow"><span>시점 속도</span><input id="setSens" type="range" min=".4" max="2" step=".1"><b id="setSensV"></b></div>
-  <div><button id="setFull" type="button">전체화면 켜기/끄기</button><button id="setLang" type="button">한국어 / English / 中文</button><button id="setStory" type="button">🎬 오프닝 스토리</button><button id="setStats" type="button"></button><button id="setPriv" type="button">개인정보 안내</button><button id="setNew" type="button">저장 지우고 새로 시작</button></div>
+  <div><button id="gear" type="button">조명 설정</button><button id="setFull" type="button">전체화면 켜기/끄기</button><button id="setLang" type="button">한국어 / English / 中文</button><button id="setStory" type="button">오프닝 스토리</button><button id="setStats" type="button"></button><button id="setPriv" type="button">개인정보 안내</button><button id="setNew" type="button">저장 지우고 새로 시작</button></div>
   <div style="margin-top:8px;opacity:.7;line-height:1.5">자동 저장: 몇 초마다 저장돼요. 닦은 곳, 치운 물건, 옮긴 가구도 이어집니다(벌레와 바닥에 모인 먼지 더미는 제외). 사진: P 키.</div></div>
 <div class="hud" id="tasks"></div>
 <div class="hud" id="bag"></div>
@@ -282,7 +329,7 @@ body:has(#touchPads) #tools{max-width:116vw;overflow-x:auto;justify-content:flex
 <div class="hud serif" id="roomname"></div>
 <div id="tools"></div>
 <div class="hud" id="tut"></div>
-<div id="mapov"><div class="box"><h3>안채 배치도</h3><canvas id="mapc" width="820" height="700"></canvas><div class="lg"><span><i style="background:#ffd877"></i>불 켠 방</span><span><i style="background:#a5d37a"></i>정리·조각 완료</span><span><i style="background:#e8b854"></i>진행 중</span><span><i style="background:#3a2b1e"></i>아직 못 간 방</span><span><i style="background:#9bd36b"></i>열린 문 <i style="background:#d9a24a;margin-left:8px"></i>닫힌 문</span><span>🧹정리 🧩조각 💡불 · M 또는 클릭으로 닫기</span></div></div></div>
+<div id="mapov"><div class="box"><h3>안채 배치도</h3><canvas id="mapc" width="820" height="700"></canvas><div class="lg"><span><i style="background:#ffd877"></i>불 켠 방</span><span><i style="background:#a5d37a"></i>정리·조각 완료</span><span><i style="background:#e8b854"></i>진행 중</span><span><i style="background:#3a2b1e"></i>아직 못 간 방</span><span><i style="background:#9bd36b"></i>열린 문 <i style="background:#d9a24a;margin-left:8px"></i>닫힌 문</span><span>🧹 정리</span><span>🧩 조각</span><span>💡 불</span><span>M 또는 클릭으로 닫기</span></div></div></div>
 <button id="basinBtn" type="button">세숫대야 놓기</button>
 <div id="pulse"></div>
 

@@ -1,14 +1,16 @@
 import {packBits, unpackBits} from './save-bits.js';
 import {allRoomsLit} from './progress.js';
 import { loadProps } from './props.js';
+import { dress } from './dressing.js';
+import { watchIcons, drawIcon } from './icons.js';
 
 
 import * as THREE from 'three';
 import { LANG, setLang } from './lang.js';
-import { playPlanIntro } from './planintro.js?v=2';
-import { playStoryIntro } from './storyintro.js?v=2';
+import { playStoryIntro } from './storyintro.js?v=3';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
@@ -18,7 +20,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { $, params, lerp, clamp, smooth, rr } from './textures.js';
 import { buildWorld, W } from './world.js';
 import { STORY } from './story.js';
-import { stats } from './stats.js?v=4';
+import { stats } from './stats.js?v=5';
+import { giInstall, giBuild, giUpdate } from './gi.js';
 
 /* ============ 렌더러 / 후처리 ============ */
 import {touchControls} from './touch.js?v=2';
@@ -26,7 +29,7 @@ import { LITE, CPU, GFX_KEY, START_LEVEL, lightPool, roomCull } from './lite.js'
 const mobile = matchMedia('(any-pointer: coarse)').matches || new URLSearchParams(location.search).has('touch');
 const pads = mobile ? touchControls(LANG,()=>{if(drag)rotateHeld()}) : null;
 let canvas = $('c');
-let renderer, cpuRender, gtao;
+let renderer, cpuRender, gtao, smaa;
 try {
   if (CPU) throw new Error('WebGL 을 쓸 수 없어 CPU 로 그립니다');
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -40,7 +43,7 @@ if (renderer) {
 // 그래픽 장치가 멈추면(메모리 부족 등) 저장한 자리에서 CPU 그리기로 이어 간다
 canvas.addEventListener('webglcontextlost', () => { try { if (sessionStorage.getItem('nb_gpu_lost')) return; sessionStorage.setItem('nb_gpu_lost', '1'); } catch { return; } setTimeout(() => location.reload(), 300); });
 renderer.setPixelRatio(Math.min(devicePixelRatio, mobile ? 1 : 2));
-renderer.shadowMap.enabled = !LITE; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.enabled = !LITE; renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 }
 const scene = new THREE.Scene();
@@ -53,7 +56,7 @@ if (renderer) { const pm = new THREE.PMREMGenerator(renderer), es = new THREE.Sc
   scene.environment = pm.fromScene(es, .04).texture; pm.dispose(); scene.environmentIntensity = .05; }
 scene.background = new THREE.Color(0x050403);
 scene.fog = new THREE.FogExp2(0x050403, .16);
-const camera = new THREE.PerspectiveCamera(72, 1, .05, 60);
+const camera = new THREE.PerspectiveCamera(60, 1, .05, 60);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 const ambient = new THREE.AmbientLight(0xffe6c0, .02); scene.add(ambient);
@@ -111,7 +114,7 @@ composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth *
 composer.addPass(new RenderPass(scene, camera));
 gtao = new GTAOPass(scene, camera, innerWidth, innerHeight);
 { const gs = gtao.setSize.bind(gtao); gtao.setSize = (w, h) => gs(Math.max(2, Math.round(w * .6)), Math.max(2, Math.round(h * .6))); gtao.setSize(innerWidth, innerHeight); } // 차폐(AO)는 해상도가 낮아도 티가 거의 안 난다. 60% 해상도로 그려 비용을 줄인다
-gtao.updateGtaoMaterial({ radius: .55, distanceExponent: 1.4, thickness: 1.2, scale: 1.3, samples: 12 });
+gtao.updateGtaoMaterial({ radius: .55, distanceExponent: 1.4, thickness: 1.2, scale: 1.75, samples: 12 });
 gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
 composer.addPass(gtao);
 // 빛기둥·후광·바닥 반사는 AO 깊이 패스에 들어가면 검은 판으로 보이니, AO 계산 동안만 숨긴다
@@ -132,6 +135,7 @@ filmPass = new ShaderPass({
     gl_FragColor=vec4(c,1.);}`,
 });
 composer.addPass(filmPass); composer.addPass(new OutputPass());
+smaa = new SMAAPass(); composer.addPass(smaa); // 모서리 계단 없애기(MSAA 보다 훨씬 가볍다)
 } else {
   const { makeCpuRenderer } = await import('./cpu-renderer.js');
   cpuRender = makeCpuRenderer(canvas,scene,camera);
@@ -143,7 +147,9 @@ composer.addPass(filmPass); composer.addPass(new OutputPass());
 resize();
 
 /* ============ 월드 ============ */
+if (renderer) giInstall();
 buildWorld(scene);
+if (renderer) giBuild(W.rooms);
 W.rooms.forEach(r => { r.progSm = 0; r.winSm = 0; r.openTarget = 0; r.moved = 0; });
 W.junk.forEach(j => j.mesh.userData.ref = { type: 'junk', o: j });
 W.memories.forEach(mm => mm.mesh.userData.ref = { type: 'memory', o: mm });
@@ -152,7 +158,7 @@ W.doors.forEach(d => d.panels.forEach(p => p.g.userData.ref = { type: 'door', o:
 W.windows.forEach(s => s.group.userData.ref = { type: 'window', o: s });
 W.cleanables.forEach(c => c.mesh.userData.keep = true);
 
-loadProps(scene);
+loadProps(scene); dress(scene);
 
 /* ============ 조명 설정 ============ */
 const LDEF = { exposure: .8, torch: 1, sun: .8, fill: .8, grain: .12, bloom: .6, fog: 1 };
@@ -225,7 +231,7 @@ if (params.has('pitch')) pitch = +params.get('pitch');
 const keys = {};
 function toggleTasks(force) {
   const off = force === undefined ? !$('tasks').classList.contains('off') : !force;
-  $('tasks').classList.toggle('off', off); $('taskBtn').textContent = off ? '📋 청소 목록 켜기 (L)' : '📋 청소 목록 (L)';
+  $('tasks').classList.toggle('off', off); $('taskBtn').classList.toggle('dim', off);
   try { localStorage.setItem('nb_tasks_off', off ? '1' : '0'); } catch (e) {}
 }
 // 한글 입력 상태에서도 WASD·QE가 먹도록, 글쇠 위치(e.code)를 우선 쓴다
@@ -1193,6 +1199,7 @@ function animateWorld(dt, now) {
       r.outsideG.visible=r.windowMask.visible=!!r.openTarget || r.open>.0001;
     }
     r.progSm += (r.prog - r.progSm) * Math.min(1, dt * 3);
+    if (r.uClean) r.uClean.value = smooth(0, 1, r.progSm); if (r.stainMats) for (const q of r.stainMats) q.opacity = 1 - .9 * smooth(.1, 1, r.progSm);
     if (r.wallMat) { const k = smooth(0, 1, r.progSm); r.wallMat.color.setRGB(lerp(.74, 1.16, k), lerp(.69, 1.1, k), lerp(.62, 1.02, k)); }
     const wins = (r.groups.window || []).map(i => W.byId[i]); const wc = wins.reduce((s, c) => s + (c.finished ? 1 : Math.min(1, c.frac / DONE_FRAC)), 0) / wins.length;
     r.winSm += (wc - r.winSm) * Math.min(1, dt * 3);
@@ -1207,7 +1214,7 @@ function animateWorld(dt, now) {
     r.fill.position.copy(r.bulbPos);
     r.fill.distance = 8.5;
     r.fill.intensity = r.lightAmt * (6.4*(r.id==='bueok'?1.7:1)-4*r.keyK) * L.fill;
-    r.bulbMat.emissiveIntensity = r.lightAmt * 2.6;
+    r.bulbMat.emissiveIntensity = r.lightAmt * 2.6; r.shadeIn.color.setRGB(.035 + r.lightAmt * .80, .033 + r.lightAmt * .58, .028 + r.lightAmt * .30);
     r.bulbMesh.visible = r.bulbInstalled;
     r.halo.visible = r.bulbInstalled; { const hd = r.halo.position.distanceTo(camera.position); r.halo.material.opacity = r.lightAmt * (.5 + .05 * Math.sin(now * .004 + r.cx)) * (.08 + .92 * smooth(1.2, 3.2, hd)); } // 전구 가까이서 올려다볼 때 하얗게 번져 화면을 덮지 않게
     if (r.shaftMats) { const k = (.022 + .095 * smooth(0, 1, r.open)) * (.88 + .12 * Math.sin(now * .0004 + r.cx)) * (1 - .45 * r.lightAmt); r.shaftMats.forEach((m, i) => { m.opacity = k * (i < 3 ? .5 : .22); }); }
@@ -1228,6 +1235,7 @@ function animateWorld(dt, now) {
 const courtSky = new THREE.Color(0x2c3650);
 let courtK = 0;
 function updateLighting(now, dt) {
+  if (renderer) giUpdate(W.rooms, W.doors, L.sun, L.fill);
   const r = roomAt(player.x, player.z), p = r.progSm;
   pSm += (p - pSm) * .06;
   courtK += ((r.isCourt ? 1 : 0) - courtK) * .05;
@@ -1246,7 +1254,7 @@ function updateLighting(now, dt) {
   const courtWinOpen = Math.max(0, ...W.rooms.filter(x => x.id === 'bueok' || x.id === 'darak' || x.id === 'geonneon').map(x => x.open || 0));
   const courtVis = Math.max(courtK, courtWinOpen * .85);
   if (W.courtLight) { W.courtLight.intensity = lerp(38, 46, courtVis); W.courtFar.color.setScalar(lerp(.55, .5, courtVis)); }
-  if(renderer) renderer.toneMappingExposure = L.exposure;
+  if(renderer) renderer.toneMappingExposure = L.exposure * (1 + .32 * roomLight * (1 - courtK)); // 불을 켜면 눈이 밝은 방에 맞는다
   tmpC.copy(darkC).lerp(dawnC, .55 + .12 * smooth(0, 1, pSm) + .12 * roomLight);
   tmpC.lerp(courtSky, .75 * courtK);
   tmpC.r += W.keyRoom.bulbCol.r * .05 * roomLight * (1 - courtK); tmpC.g += W.keyRoom.bulbCol.g * .03 * roomLight * (1 - courtK); // 켠 방의 공기에 전구색이 번진다
@@ -1254,6 +1262,7 @@ function updateLighting(now, dt) {
   scene.fog.density = lerp(lerp(.15, .105, smooth(0, 1, pSm)) * L.fog, .035, courtK);
   $('vig').style.opacity = String(.42 + .18 * (1 - smooth(0, 1, pSm)));
   if(!renderer) return;
+  { const k = lerp(.3, 1, courtK); ambient.intensity *= k; hemi.intensity *= k; } // 방 안은 튕긴 빛(gi.js)이 채운다
   filmPass.uniforms.time.value = (now * .001) % 10; filmPass.uniforms.dark.value = .88 - .25 * r.lightAmt;
   filmPass.uniforms.grain.value = .08 * L.grain; filmPass.uniforms.vig.value = lerp(.95, .7, smooth(0, 1, pSm));
   bloom.strength = (.16 + .16 * r.lightAmt) * L.bloom;
@@ -1268,7 +1277,7 @@ let last = performance.now(), gTotal = 0, frameN = 0, warmPct = 0;
 const PERF = { acc: 0, n: 0, t0: 0, level: 0, from: 0 }, PERF_MAX = 6;
 const setRatio = r => { renderer.setPixelRatio(Math.min(renderer.getPixelRatio(), r)); resize(); };
 const PERF_STEP = [null,
-  () => { W.reflOff = true; }, () => { gtao.enabled = false; }, () => { bloom.enabled = false; setRatio(1); },
+  () => { W.reflOff = true; }, () => { gtao.enabled = false; }, () => { bloom.enabled = smaa.enabled = false; setRatio(1); },
   () => { renderer.shadowMap.enabled = false; scene.traverse(o => { if (o.isLight) o.castShadow = false; }); poolLights ||= lightPool(scene, camera, 5); },
   () => setRatio(.75), () => setRatio(.5)];
 function perfTo(level) { while (PERF.level < Math.min(level, PERF_MAX)) PERF_STEP[++PERF.level](); }
@@ -1282,6 +1291,14 @@ function perfStep(rawDt, now) {
   if (fps >= 27 || PERF.level >= PERF_MAX) return;
   perfTo(PERF.level + (fps < 14 ? 2 : 1)); PERF.t0 = now + 800;
   try { localStorage.setItem(GFX_KEY, PERF.level); } catch {}
+}
+// 그림자는 전구 하나뿐이고 거의 움직이지 않는다. 불이 켜져 있고 무언가 움직일 때만 매번 다시 그리고, 평소에는 열 장에 한 번만 그린다
+let shN = 0, shKey = '';
+function shadowTick() {
+  const sm = renderer.shadowMap; if (!sm.enabled) return; sm.autoUpdate = false;
+  const k = W.key.position.x.toFixed(2) + '|' + W.key.position.z.toFixed(2) + '|' + (W.key.intensity > .01); let mv = !!drag || k !== shKey; shKey = k;
+  if (!mv) for (const d of W.doors) if (Math.abs(d.amt - (d.open ? 1 : 0)) > .01) mv = true;
+  if (mv || shN++ % 10 === 0) sm.needsUpdate = W.key.intensity > .01 || k !== '' && shN < 4;
 }
 function frame(now) {
   // 첫 RAF의 타임스탬프는 동기 로딩이 끝난 직후 기록한 last보다 앞설 수 있다.
@@ -1360,8 +1377,8 @@ function frame(now) {
   updatePulse(r); if (mapOpen) drawMap();
   if (lockedView() && !canLook()) releaseView();
   introShot?.(camera); if (title && !introShot) titleShot(camera);
-  poolLights?.(); if ((cpuRender || LITE || PERF.level >= 4) && started && !filmOpen) (cullRooms ||= roomCull(scene, W, player))();
-  if(renderer) composer.render();
+  poolLights?.(); if (started && !filmOpen) (cullRooms ||= roomCull(scene, W, player))();
+  if(renderer) { shadowTick(); composer.render(); }
   else if(started || introShot || filmOpen) cpuDraw(introShot ? 1 : Math.min(1.3,L.exposure*(.85+.35*(r.lightAmt||0)+.25*(r.open||0)+.22*(r.progSm||0)*(1-(r.lightAmt||0)))));
   if (photoReq) { photoReq = false; try { canvas.toBlob(b => { if (!b) return; const u = URL.createObjectURL(b), el = document.createElement('a'); el.href = u; el.download = `남겨진방_${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.png`; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); tip('📷 사진을 저장했어요 (다운로드 폴더)', 2600); }, 'image/png'); } catch (err) { console.warn('사진 저장 실패', err); } }
   requestAnimationFrame(frame);
@@ -1392,7 +1409,7 @@ function showRoom(r) {
 /* ============ 시작 ============ */
 $('prologue').innerHTML = STORY.prologue.map(l => `<div>${l}</div>`).join('');
 $('hint').innerHTML = '누른 채 문지르기 · 1~9 도구 선택 · WASD 걷기<br>(잘 맞는 도구는 초록으로 깜박여요)';
-setTool('hand');
+setTool('hand'); watchIcons();
 /* 인트로 애니메이션: 정지 장면에 전진 이동·차체 진동·흐르는 안개·먼지를 실시간으로 얹는다 */
 const imgCache = {};
 function startFilmCanvas(list, each) {
@@ -1461,17 +1478,10 @@ function titleEnd() {
 function playIntro(done) {
   initAudio(); ac && ac.resume(); loadSfx();
   filmOpen = true;
-  const fov = camera.fov;
   return playStoryIntro({
-    scene,
-    audio: { pluck, playSfx },
-    setShot(draw) { introShot = draw; },
     onDone: skipped => {
       if (done) stats.log('tutorial', { step: 'intro', result: skipped ? 'skip' : 'done' });
       filmOpen = false;
-      camera.fov = fov;
-      camera.updateProjectionMatrix();
-      introShot = null;
       if (!done) return; // 설정에서 다시 볼 때는 위치 유지
       { const [sx, sz] = blocked(-3.0, 0.5) ? freeSpot(W.rooms[0]) : [-3.0, 0.5]; player.set(sx, 1.5, sz); } yaw = 0; pitch = innerHeight < 560 ? -.24 : -.13; // 가구 위에 서지 않게, 창호지가 길잡이 칸에 가리지 않게
       done && done();
@@ -1483,7 +1493,7 @@ function enterGame(again) {
   document.body.classList.remove('titleMode'); lastGain = performance.now();
   if (blocked(player.x, player.z)) { const [sx, sz] = freeSpot(roomAt(player.x, player.z) || W.rooms[0]); player.set(sx, 1.5, sz); }
   roomAt(player.x, player.z).visited=true;
-  started = true; loadSfx().then(startAmbience); stats.enter(W.rooms); if (!again) tutAuto(); queueEnding();
+  started = true; setTimeout(() => document.body.classList.add('settled'), 24000); loadSfx().then(startAmbience); stats.enter(W.rooms); if (!again) tutAuto(); queueEnding();
   if (TOUR) caption('구경 모드 — 일곱 칸 안채를 모두 걸어 볼 수 있다. 장지문은 이미 열려 있다. 마음껏 걸어 보자.', 6500);
 }
 
@@ -1543,14 +1553,9 @@ function begin(opts = {}) {
   $('start').style.opacity = '0'; setTimeout(() => { $('start').style.display = 'none'; }, 1200); initAudio(); ac && ac.resume();
   if (TOUR || params.has('nointro')) { enterGame(); return; }
   if (params.has('demo')) { runDemo(() => { location.href = location.pathname + '?autostart=1&nointro'; }); return; }
-  const afterStory = () => { enterGame(); };
-  if (isContinue) {
-    if (params.has('noplan')) { enterGame(true); return; }
-    playPlanIntro(W.rooms, { onEnter: () => enterGame(true) });
-    return;
-  }
-  // 새 게임은 귀향 장면 직후 안방에서 시작한다.
-  playIntro(afterStory);
+  if (isContinue) { enterGame(true); return; }
+  // 새 게임은 귀향 영상 뒤 안방에서 시작한다.
+  playIntro(enterGame);
 }
 const previewIntro = params.has('previewIntro');
 // 저장이 있을 때는 바탕을 눌러도 아무 일도 없다. '처음부터'는 한 번 더 물어보고 저장을 지운다.
@@ -1619,14 +1624,14 @@ function drawMap() {
     c.restore();
     mapRR(c, x, y, w, h, 12); c.lineWidth = cur ? 3.5 : 2; c.strokeStyle = cur ? '#fff1c8' : lit ? '#ffd877' : full ? '#a5d37a' : seen ? 'rgba(243,231,211,.7)' : 'rgba(243,231,211,.25)'; if (cur) { c.shadowColor = '#ffe9b0'; c.shadowBlur = 10 + 5 * Math.sin(now * 4); } c.stroke(); c.shadowBlur = 0;
     const cx = x + w / 2, topY = y + h * .3;
-    c.textAlign = 'center'; c.font = `${Math.min(34, h * .26)}px serif`; c.globalAlpha = seen ? 1 : .35; c.fillText(ROOM_ICON[r.id] || '🏠', cx, topY + 4); c.globalAlpha = 1;
+    c.textAlign = 'center'; c.globalAlpha = seen ? 1 : .35; drawIcon(c, ROOM_ICON[r.id] || '🏠', cx, topY + 4, Math.min(34, h * .28), '#f0d9a6'); c.globalAlpha = 1;
     c.fillStyle = seen ? '#fbf2dd' : 'rgba(243,231,211,.5)'; c.font = `700 17px ${FNT}`; c.fillText(`${i + 1}. ${r.name.replace('거실 · ', '')}`, cx, topY + 30);
     c.font = `600 13px ${FNT}`;
     c.fillStyle = lit ? '#ffe9a8' : full ? '#c8ea9f' : seen ? '#f0d9a6' : 'rgba(243,231,211,.45)';
-    c.fillText(lit ? '💡 불이 켜졌어요' : r.bulbInstalled ? '전구를 달았어요' : r.complete ? (r.memoryTaken ? '✨ 이야기 조각 얻음' : '✨ 조각이 나타났어요!') : seen ? `${Math.round(r.prog * 100)}% 정리` : '? 아직 가 보지 않은 방', cx, topY + 50);
+    c.fillText(lit ? '불이 켜졌어요' : r.bulbInstalled ? '전구를 달았어요' : r.complete ? (r.memoryTaken ? '이야기 조각 얻음' : '조각이 나타났어요!') : seen ? `${Math.round(r.prog * 100)}% 정리` : '? 아직 가 보지 않은 방', cx, topY + 50);
     // 수집 표시: 정리 · 조각 · 전구
     const chips = [[r.complete, '🧹'], [r.memoryTaken, '🧩'], [lit, '💡']];
-    chips.forEach(([ok, ic], k) => { const bx = cx + (k - 1) * 30, by = y + h - 17; c.beginPath(); c.arc(bx, by, 11, 0, 6.3); c.fillStyle = ok ? 'rgba(255,225,140,.9)' : 'rgba(0,0,0,.35)'; c.fill(); c.lineWidth = 1.5; c.strokeStyle = ok ? '#fff1c8' : 'rgba(243,231,211,.3)'; c.stroke(); c.font = '12px serif'; c.globalAlpha = ok ? 1 : .35; c.fillStyle = '#000'; c.fillText(ic, bx, by + 4.5); c.globalAlpha = 1; });
+    chips.forEach(([ok, ic], k) => { const bx = cx + (k - 1) * 30, by = y + h - 17; c.beginPath(); c.arc(bx, by, 11, 0, 6.3); c.fillStyle = ok ? 'rgba(255,225,140,.9)' : 'rgba(0,0,0,.35)'; c.fill(); c.lineWidth = 1.5; c.strokeStyle = ok ? '#fff1c8' : 'rgba(243,231,211,.3)'; c.stroke(); c.globalAlpha = ok ? 1 : .4; drawIcon(c, ic, bx, by + 4.500, 14, ok ? '#2a1a0c' : '#f3e7d3'); c.globalAlpha = 1; });
   });
   // 문: 열림(초록) / 닫힘(황토) — 열고 닫을 수 있다
   for (const d of W.doors) {
@@ -1709,7 +1714,7 @@ function freeSpot(r) {
   for (const [x, z] of cands) if (x > r.x0 + .45 && x < r.x1 - .45 && z > r.z0 + .45 && z < r.z1 - .45 && !blocked(x, z)) return [x, z];
   return [r.cx, r.zc];
 }
-window.__game = { gfx: () => ({ level: PERF.level, cpu: !!cpuRender, lite: LITE, pr: renderer?.getPixelRatio(), shadow: renderer?.shadowMap.enabled, ao: gtao?.enabled, bloom: bloom?.enabled, reflOff: !!W.reflOff, pool: !!poolLights }),
+window.__game = { composer, renderer, scene, gfx: () => ({ level: PERF.level, cpu: !!cpuRender, lite: LITE, pr: renderer?.getPixelRatio(), shadow: renderer?.shadowMap.enabled, ao: gtao?.enabled, bloom: bloom?.enabled, reflOff: !!W.reflOff, pool: !!poolLights }),
   runDemo, gtao,
   setMorn(v) { mornOverride = v; }, roach(x, z) { return W.addBug({ kind: 'roach', room: roomAt(player.x, player.z), pos: new THREE.Vector3(x, .012, z) }); },
   piles, bag, rag, W, player, camera, THREE, blocked, freeSpot, get tool() { return tool; }, setTool,
@@ -1787,8 +1792,8 @@ if (params.has('lights')) window.__game.setLights(true);
   $('setLang').addEventListener('click', () => { const next=LANG === 'ko' ? 'en' : LANG === 'en' ? 'zh' : 'ko'; location.href = location.pathname + '?noplan' + (setLang(next) ? '' : '&lang='+next); });
   $('setFull').addEventListener('click', () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.(); });
   $('setStory')?.addEventListener('click', () => { $('setPanel').classList.remove('show'); playIntro(); });
-  { const b = $('setStats'), draw = () => { b.textContent = stats.m.on ? '익명 플레이 통계: 켜짐' : '익명 플레이 통계: 꺼짐'; };
-    if (stats.m.ready) { draw(); b.addEventListener('click', () => { stats.m.choose(!stats.m.on); draw(); }); } else { b.hidden = true; $('setPriv').hidden = true; }
+  { const b = $('setStats'), draw = () => { b.textContent = stats.metrics.on ? '익명 플레이 통계: 켜짐' : '익명 플레이 통계: 꺼짐'; };
+    if (stats.metrics.ready) { draw(); b.addEventListener('click', () => { stats.metrics.choose(!stats.metrics.on); draw(); }); } else { b.hidden = true; $('setPriv').hidden = true; }
     $('setPriv').addEventListener('click', () => window.open('privacy.html', '_blank', 'noopener')); }
   $('setNew').addEventListener('click', () => { if (confirm('저장된 진행을 지우고 처음부터 다시 시작할까요?')) { try { localStorage.removeItem(SAVE_KEY); } catch {} location.href = location.pathname + '?noplan'; } });
   addEventListener('keydown', e => { if (e.key === 'Escape') $('setPanel').classList.remove('show'); });
@@ -1872,4 +1877,11 @@ if (params.has('lights')) window.__game.setLights(true);
   titleStart();
   G.save = writeSave; G.load = () => { const s = readSave(); if (s) applySave(s); return !!s; }; G.snapshot = snapshot;
 }
-requestAnimationFrame(frame);
+// 첫 화면 전에 모든 재질을 한꺼번에 컴파일해 둔다. 그리면서 하나씩 하면 그때마다 화면이 멈춘다(그동안 표지 그림이나 오프닝 영상이 보인다)
+const go = () => { last = performance.now(); PERF.from = 0; requestAnimationFrame(frame); };
+if (renderer) {
+  renderer.debug.checkShaderErrors = params.has('shaderlog');
+  renderer.setRenderTarget(composer.renderTarget1);
+  const ready = renderer.compileAsync(scene, camera).catch(() => {}); renderer.setRenderTarget(null);
+  Promise.race([ready, new Promise(r => setTimeout(r, 25000))]).then(go);
+} else go();

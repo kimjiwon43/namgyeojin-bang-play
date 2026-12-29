@@ -180,7 +180,11 @@ function roughFrom(url,lo,hi){const c=document.createElement('canvas');c.width=c
     for(let i=0;i<a.length;i+=4){const l=(a[i]*.3+a[i+1]*.55+a[i+2]*.15)/255,r=Math.min(1,Math.max(0,hi-(hi-lo)*Math.pow(l,.8)));const v=Math.round(r*255);a[i]=a[i+1]=a[i+2]=v;a[i+3]=255;}
     x.putImageData(d,0,0);t.needsUpdate=true;};im.src=assetUrl(url);return t;}
 const ROUGH={floor:[.28,.82],wall:[.78,1],hanji:[.85,1],wood:[.36,.9],maru:[.18,.7],ceil:[.7,1],wsoot:[.7,1],wpaper:[.85,1],wplank:[.75,1],fearth:[.85,1],fstone:[.45,.9]};
-for(const n of['floor','wall','hanji','wood','maru','ceil','wsoot','wpaper','wplank','fearth','fstone']){TEX[n]={map:fileTex(`./tex/${n}_albedo.jpg`),normal:fileTex(`./tex/${n}_normal.jpg`,{srgb:false}),rough:roughFrom(`./tex/${n}_albedo.jpg`,...ROUGH[n])};}
+for(const n of['floor','wall','hanji','wood','maru','ceil','wsoot','wpaper','wplank','fearth','fstone']){
+  const d=['floor','wall','wood'].includes(n)?'./tex/ph':'./tex', a=n==='maru'?'./tex/ph':d; // ph: 실사 사진 질감을 섞어 만든 것 (tools/web-tex.py)
+  TEX[n]={map:fileTex(`${a}/${n}_albedo.jpg`),normal:fileTex(`${d}/${n}_normal.jpg`,{srgb:false}),rough:n==='wall'||n==='wood'?fileTex(`${d}/${n}_rough.jpg`,{srgb:false}):roughFrom(`${d}/${n}_albedo.jpg`,...ROUGH[n])};}
+TEX.beam={map:fileTex('./tex/ph/beam_albedo.jpg'),normal:fileTex('./tex/ph/beam_normal.jpg',{srgb:false}),rough:fileTex('./tex/ph/beam_rough.jpg',{srgb:false})};
+TEX.linen={normal:fileTex('./tex/ph/linen_normal.jpg',{srgb:false,rep:[3,3]})};
 
 
 export function newsTex(){const[c,x]=mkCanvas(512,360);x.fillStyle='#d9d0b4';x.fillRect(0,0,512,360);
