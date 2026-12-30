@@ -1,5 +1,6 @@
 import {sewingMachine} from './sewing.js';
 import * as THREE from 'three';
+import { assetUrl } from './lite.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { TEX, rr, mkCanvas, toTex, mkDust, mkWeb, jagaeTex, photoTex, mirrorTex, gardenTex, quiltTex, newsTex, bookSpinesTex, lerp, fileTex } from './textures.js';
 
@@ -599,7 +600,7 @@ float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i
   }
 
   /* ---------- 먼지 오버레이 (닦기 대상) ---------- */
-  function addClean({ id, room, group, w, h, parent = scene, pos, rot = [0, 0, 0], type = 'dust', brush = .13, circle = false, tone, sc = 220, web = null, hidden = false, soft = false }) {
+  function addClean({ id, room, group, w, h, parent = scene, pos, rot = [0, 0, 0], type = 'dust', brush = .13, circle = false, tone, sc = 220, web = null, hidden = false, soft = false, holes = null }) {
     const cw = Math.max(64, Math.round(w * sc)), ch = Math.max(64, Math.round(h * sc));
     const [c] = web || mkDust(cw, ch, { circle, tone, glass: type === 'glass' });
     if (!web) { const fx = c.getContext('2d'), fw = c.width, fh = c.height, e = Math.min(fw, fh) * .09; fx.globalCompositeOperation = 'destination-in';
@@ -607,6 +608,7 @@ float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i
       if (!(type === 'floor' && !soft)) for (const [x0, y0, x1, y1] of [[0, 0, e, 0], [fw, 0, fw - e, 0], [0, 0, 0, e], [0, fh, 0, fh - e]]) { // 방 바닥 먼지는 벽까지 이어져야 가장자리에 띠가 안 생긴다
         const gr = fx.createLinearGradient(x0, y0, x1, y1); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,1)'); fx.fillStyle = gr; fx.fillRect(0, 0, fw, fh); }
       fx.globalCompositeOperation = 'source-over'; }
+    if (holes) { const hx = c.getContext('2d'), k = c.width / w; hx.globalCompositeOperation = 'destination-out'; hx.filter = `blur(${(.012 * k).toFixed(1)}px)`; for (const [x, hw, top] of holes) { hx.beginPath(); hx.roundRect((w / 2 + x - hw) * k, (h - top) * k, hw * 2 * k, (top + .1) * k, hw * .8 * k); hx.fill(); } hx.filter = 'none'; hx.globalCompositeOperation = 'source-over'; } // 뚫린 곳(아궁이)에는 때가 떠 보이지 않게 비운다: [가운데 x, 반너비, 높이]
     const tex = toTex(c);
     // 먼지 덮개는 밑 물체보다 밝아지면 안 된다: 반사·환경광을 끄고 색을 눌러 두어, 전구 가까이서 하얗게 타는 투명 막이 되지 않게 한다
     const mat = new THREE.MeshLambertMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, color: 0x8c8780 });
@@ -937,59 +939,31 @@ float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i
     organ(g, w, h, d) { B(g, w, h * .55, d, m.dark, 0, 0, 0); B(g, w, .05, d * .6, M(0xe9e2d2, { rough: .5 }), 0, h * .55, d * .2); B(g, w, h * .4, .1, m.dark, 0, h * .6, -d / 2 + .06); for (const s of [-1, 1]) B(g, .05, h * .4, d * .6, m.dark, s * (w / 2 - .03), h * .55, 0); },
     low_table(g, w, h, d) { B(g, w, .06, d, m.mid, 0, h - .06, 0); for (const sx of [-1, 1]) for (const sz of [-1, 1]) B(g, .06, h - .06, .06, m.dark, sx * (w / 2 - .08), 0, sz * (d / 2 - .08)); },
     hearth(g, w, h, d) {
-      // 전통 한국 한옥 부뚜막(참고 실사 기준): 바닥과 통일된 회백·황토 회반죽 단 + 매립 무쇠 가마솥 3구 + 네모 아궁이와 장작
-      const plasterM = new THREE.MeshStandardMaterial({ map: TEX.kplaster.map, normalMap: TEX.wall.normal, normalScale: new THREE.Vector2(.85, .85), color: 0xc8c0b0, roughness: .96 });
-      const plasterTop = new THREE.MeshStandardMaterial({ map: TEX.kplaster.map, normalMap: TEX.wall.normal, normalScale: new THREE.Vector2(.55, .55), color: 0xd4ccbc, roughness: .92 });
-      const blk = new THREE.MeshStandardMaterial({ color: 0x0b0a09, roughness: 1 });
-      const castIron = new THREE.MeshStandardMaterial({ color: 0x242527, normalMap: TEX.fstone.normal, normalScale: new THREE.Vector2(.35, .35), roughness: .52, metalness: .68, side: DS });
-      const barkT = fileTex('./tex/firewood_bark.jpg');
-      const logBark = new THREE.MeshStandardMaterial({ map: barkT, color: 0x8e7256, roughness: .95 });
-      const logEnd = new THREE.MeshStandardMaterial({ map: TEX.wood.map, color: 0xb09068, roughness: .88 });
-      // 부드러운 그을음 그라데이션
-      const [sc, sx2] = mkCanvas(128, 128);
-      const sg = sx2.createRadialGradient(64, 100, 6, 64, 78, 56);
-      sg.addColorStop(0, 'rgba(18,15,12,.58)'); sg.addColorStop(.55, 'rgba(28,23,18,.24)'); sg.addColorStop(1, 'rgba(28,23,18,0)');
-      sx2.fillStyle = sg; sx2.fillRect(0, 0, 128, 128);
-      const sootMat = new THREE.MeshBasicMaterial({ map: toTex(sc), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
-
-      // 단단한 회반죽 일체형 부뚜막 본체 (바닥과 자연스럽게 이어짐)
-      B(g, w, h - .06, d, plasterM, 0, 0, 0);
-      B(g, w + .03, .06, d + .03, plasterTop, 0, h - .06, 0);
-      // 왼쪽 낮은 회반죽 옆 턱 (물솥/도마 놓는 전통 부엌 구조)
-      B(g, .36, .18, d + .06, plasterM, -w / 2 - .16, 0, .02);
-      // 3개의 네모 아궁이 입구 + 깊은 잔불 + 그 안에 꽂힌 참나무 장작 2토막씩
-      const emberTex = fileTex('./tex/agungi_ember.jpg');
-      const emberM = new THREE.MeshStandardMaterial({ map: emberTex, emissive: 0xff5a18, emissiveMap: emberTex, emissiveIntensity: .55, roughness: 1 });
-      W.fx.push(t => { emberM.emissiveIntensity = .48 + .15 * Math.sin(t * 2.1); });
-      for (const x of [-w * .31, 0, w * .31]) {
-        B(g, .34, .28, .08, blk, x, .0, d / 2 - .03);
-        const eb = new THREE.Mesh(new THREE.PlaneGeometry(.30, .18), emberM);
-        eb.position.set(x, .11, d / 2 + .011); g.add(eb);
-        const soot = new THREE.Mesh(new THREE.PlaneGeometry(.58, .38), sootMat);
-        soot.position.set(x, .36, d / 2 + .004); g.add(soot);
-        for (const [lx, rotY] of [[-.07, .08], [.06, -.1]]) {
-          const lg = new THREE.Mesh(new THREE.CylinderGeometry(.034, .04, .38, 9), [logBark, logEnd, logEnd]);
-          lg.rotation.set(Math.PI / 2, 0, rotY);
-          lg.position.set(x + lx, .052, d / 2 - .03);
-          lg.castShadow = true; lg.receiveShadow = true; g.add(lg);
-        }
-      }
-      // 매립 무쇠 가마솥 3구 (소·중·대, 부뚜막 상판에 낮게 안착된 뚜껑)
-      const lgG = (pts, seg = 32) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg);
-      const pot = (x, r) => {
-        const p = new THREE.Group(); p.position.set(x, h, .02); g.add(p);
-        const rim = new THREE.Mesh(lgG([[r * .9, 0], [r * 1.15, .02], [r * 1.18, .055], [r * .98, .07], [r * .92, .05]]), castIron);
-        rim.castShadow = true; rim.receiveShadow = true; p.add(rim);
-        const lid = new THREE.Mesh(lgG([[0, r * .52], [r * .2, r * .50], [r * .55, r * .40], [r * .92, r * .22], [r * 1.0, .06], [0, .06]]), castIron);
-        lid.castShadow = true; lid.receiveShadow = true; p.add(lid);
-        const knob = new THREE.Mesh(new THREE.CylinderGeometry(.024, .034, .045, 12), castIron);
-        knob.position.y = r * .53; p.add(knob);
+      // 부뚜막: 흙 단·돌 아궁이·무쇠솥·재·장작 모형(tools/hearth-pack.mjs 로 줄인 것)을 읽어 붙인다
+      const M3 = o => new THREE.MeshStandardMaterial({ vertexColors: true, ...o });
+      const emberTex = fileTex('./tex/agungi_ember.jpg'), nv = k => new THREE.Vector2(k, k);
+      const mats = {
+        clay: M3({ map: TEX.kplaster.map, normalMap: TEX.wall.normal, normalScale: nv(.7), color: 0xd8cfbd, roughness: .95 }),
+        stone: M3({ map: TEX.fstone.map, normalMap: TEX.fstone.normal, normalScale: nv(.9), color: 0xa39d92, roughness: .9 }),
+        iron: M3({ color: 0x35363a, normalMap: TEX.fstone.normal, normalScale: nv(.28), roughness: .44, metalness: .6, side: DS }),
+        ash: M3({ map: TEX.kplaster.map, color: 0xb9b4ac, roughness: 1 }),
+        ember: M3({ map: emberTex, color: 0x000000, emissive: 0xff5a18, emissiveMap: emberTex, emissiveIntensity: .5, roughness: 1, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }),
+        bark: M3({ map: fileTex('./tex/firewood_bark.jpg'), color: 0xb8a284, roughness: .95 }),
+        end: M3({ map: TEX.wood.map, color: 0xd0b088, roughness: .9 }),
       };
-      pot(-w * .31, .25); pot(0, .33); pot(w * .31, .36);
-      // 부뚜막 상판 위 나무 도마 & 무쇠 국자 & 옆에 세운 부지깽이
-      B(g, .34, .026, .22, m.mid, -w * .45 + .04, h, .24);
-      const poker = new THREE.Mesh(new THREE.CylinderGeometry(.009, .011, .76, 6), castIron);
-      poker.position.set(w / 2 + .06, .35, d / 2 - .08); poker.rotation.set(.18, 0, -.12); g.add(poker);
+      W.fx.push(t => { mats.ember.emissiveIntensity = .42 + .14 * Math.sin(t * 2.1) + .05 * Math.sin(t * 5.3); });
+      // 모형이 오기 전에도 눌리고 부딪히도록 보이지 않는 상자를 둔다
+      const hit = new THREE.Mesh(new THREE.BoxGeometry(w, h - .05, d - .1), new THREE.MeshBasicMaterial({ visible: false })); hit.position.y = (h - .05) / 2; g.add(hit);
+      fetch(assetUrl('../assets/props/hearth.bin')).then(r => { if (!r.ok) throw new Error('hearth ' + r.status); return r.arrayBuffer(); }).then(buf => {
+        const n = new DataView(buf).getUint32(0, true); let o = 4 + n;
+        for (const { mat, nv: c, ni } of JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n)))) {
+          const take = (T, k) => { const a = new T(buf, o, k); o += a.byteLength; return a; }, q = new THREE.BufferGeometry();
+          q.setAttribute('position', new THREE.BufferAttribute(take(Float32Array, c * 3), 3)); q.setAttribute('normal', new THREE.BufferAttribute(take(Float32Array, c * 3), 3));
+          q.setAttribute('uv', new THREE.BufferAttribute(take(Float32Array, c * 2), 2)); q.setAttribute('color', new THREE.BufferAttribute(take(Uint8Array, c * 4), 4, true));
+          q.setIndex(new THREE.BufferAttribute(take(Uint32Array, ni), 1));
+          const me = new THREE.Mesh(q, mats[mat]); me.castShadow = mat !== 'ember' && mat !== 'ash'; me.receiveShadow = mat !== 'ember'; me.layers.mask = g.layers.mask; me.name = 'hearth_' + mat; g.add(me);
+        }
+      }).catch(e => console.warn(e));
     },
     crates(g, w, h, d) {
       const cols = [0x8a6a44, 0x7a5c3a, 0x9a7a52]; let y = 0;
@@ -1017,7 +991,7 @@ float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i
       else if (o.kind === 'top') P = top(o.y ?? h);
       else P = { w: o.w, h: o.h, pos: o.pos, rot: o.rot || [0, 0, 0] };
       if (o.kind === 'top' && s.kind === 'bedding') { P = { w: w * .74, h: d * .74, pos: [0, h - .035, 0], rot: [-Math.PI / 2, 0, 0] }; } // 이불은 윗면이 울퉁불퉁해 평평한 판이 뜨면 투명 막처럼 보인다. 안쪽으로 줄이고 살짝 눌러 둔다
-      addClean({ id: o.id, room, group: o.group, parent: g, type: o.type || 'wood', brush: o.brush || .11, circle: !!o.circle, tone: o.tone, sc: o.sc || 200, ...P });
+      addClean({ id: o.id, room, group: o.group, parent: g, type: o.type || 'wood', brush: o.brush || .11, circle: !!o.circle, tone: o.tone, sc: o.sc || 200, holes: o.holes, ...P });
     }
     W.furniture.push(f); return f;
   }
@@ -1079,7 +1053,7 @@ float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i
   addMemory(SB, 8.25, .58, -1.85, '🖋️', '사랑방 서안 위');
 
   // --- 부엌 (한국 옛날 아궁이 주방: 회반죽 일체형 부뚜막 + 매립 가마솥 3구 + 긴 시렁 선반)
-  addFurniture(BK, { id: 'b_hearth', name: '부뚜막', kind: 'hearth', size: [2.85, .66, .98], x: 13.5, z: -2.0, ry: 0, glb: 'hearth_proc', overlays: [{ kind: 'front', id: 'b_hearthFront', group: 'hearth', type: 'wood', h: .55, brush: .14 }] });
+  addFurniture(BK, { id: 'b_hearth', name: '부뚜막', kind: 'hearth', size: [2.85, .66, .98], x: 13.5, z: -2.0, ry: 0, glb: 'hearth_proc', overlays: [{ kind: 'front', id: 'b_hearthFront', group: 'hearth', type: 'wood', h: .55, brush: .14, holes: [[-.88, .15, .31], [0, .15, .31], [.88, .15, .31]] }] });
   addFurniture(BK, { id: 'b_cabinet', name: '찬장', kind: 'bandaji', size: [1.0, 1.1, .6], x: 16.5, z: -.6, ry: -PI / 2, movable: true, glb: 'kitchen_cabinet', overlays: [{ kind: 'top', id: 'b_cabinetTop', group: 'shelf', type: 'wood', brush: .1 }] });
   addFurniture(BK, { id: 'b_jar1', name: '물독', kind: 'onggi', size: [.58, .62, .57], x: 16.2, z: 2.1, movable: true, glb: 'onggi_jar' });
   addFurniture(BK, { id: 'b_jar2', name: '장독', kind: 'onggi', size: [.48, .51, .47], x: 15.5, z: 2.2, movable: true, glb: 'onggi_jar' });
@@ -1100,7 +1074,7 @@ float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i
   [['news', 13.9, 1.4], ['bottle', 16.0, 1.1], ['box', 12.4, -.5], ['bowl', 14.1, -1.4]].forEach(([k, x, z]) => addJunk(BK, k, x, z, rr(0, 3)));
   addFlies(BK, 4);
   addAnts(BK, [13.4, 1.6], [15.8, .4], 9);
-  addMemory(BK, 13.2, 1.0, -1.94, '🍚', '아궁이 솥 위');
+  addMemory(BK, 13.02, .665, -1.72, '🍚', '아궁이 솥 위');
 
   // --- 광 (곳간)
   addFurniture(GW, { id: 'n_chest', name: '쌀통', kind: 'bandaji', size: [.95, .53, .66], x: 20.05, z: 0.6, ry: -PI / 2, movable: true, glb: 'rice_chest', overlays: [{ kind: 'top', id: 'n_chestTop', group: 'soban', type: 'wood', brush: .1 }] });

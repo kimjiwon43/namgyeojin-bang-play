@@ -49,6 +49,7 @@ export function makeCpuRenderer(canvas, scene, camera) {
     if (had && had.p === p && had.pv === stamp(p) && had.uvv === stamp(uv) && had.ind === ind && had.iv === stamp(ind)) return had;
     const n = p.count, pos = new Float32Array(n * 3), tex = new Float32Array(n * 2);
     for (let i = 0; i < n; i++) { pos[i * 3] = p.getX(i); pos[i * 3 + 1] = p.getY(i); pos[i * 3 + 2] = p.getZ(i); if (uv) { tex[i * 2] = uv.getX(i); tex[i * 2 + 1] = uv.getY(i); } }
+    const col = geo.attributes.color, sh = col ? new Float32Array(n) : null; if (sh) for (let i = 0; i < n; i++) sh[i] = Math.pow((col.getX(i) + col.getY(i) + col.getZ(i)) / 3, .4545); // 꼭짓점 색(그을음)은 밝기로만 쓴다
     const m = ind ? ind.count : n, idx = new Uint32Array(m), nor = new Float32Array(m);
     for (let i = 0; i < m; i++) idx[i] = ind ? ind.getX(i) : i;
     for (let i = 0; i + 2 < m; i += 3) {
@@ -57,7 +58,7 @@ export function makeCpuRenderer(canvas, scene, camera) {
       const nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx, l = Math.hypot(nx, ny, nz) || 1;
       nor[i] = nx / l; nor[i + 1] = ny / l; nor[i + 2] = nz / l;
     }
-    const s = { p, pv: stamp(p), uvv: stamp(uv), ind, iv: stamp(ind), n, pos, tex, idx, nor }; shapes.set(geo, s); return s;
+    const s = { p, pv: stamp(p), uvv: stamp(uv), ind, iv: stamp(ind), n, pos, tex, sh, idx, nor }; shapes.set(geo, s); return s;
   }
 
   // 촘촘한 모형은 가까운 꼭짓점을 격자 칸으로 묶어 삼각형을 줄인 판을 따로 둔다. 텍스처 조각이 다르면 묶지 않는다
@@ -66,10 +67,10 @@ export function makeCpuRenderer(canvas, scene, camera) {
     s.lod ||= []; if (s.lod[level]) return s.lod[level];
     if (!geo.boundingBox) geo.computeBoundingBox();
     const b = geo.boundingBox, cell = Math.max(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z) / LOD[level], uvCell = level === 1 ? 24 : 10;
-    const { pos, tex, idx, n } = s, seen = new Map(), at = new Uint32Array(n), P2 = [], U2 = [];
+    const { pos, tex, idx, n } = s, seen = new Map(), at = new Uint32Array(n), P2 = [], U2 = [], S2 = [];
     for (let i = 0; i < n; i++) {
       const k = Math.floor((pos[i * 3] - b.min.x) / cell) + ',' + Math.floor((pos[i * 3 + 1] - b.min.y) / cell) + ',' + Math.floor((pos[i * 3 + 2] - b.min.z) / cell) + ',' + Math.floor(tex[i * 2] * uvCell) + ',' + Math.floor(tex[i * 2 + 1] * uvCell);
-      let q = seen.get(k); if (q === undefined) { q = P2.length / 3; seen.set(k, q); P2.push(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]); U2.push(tex[i * 2], tex[i * 2 + 1]); } at[i] = q;
+      let q = seen.get(k); if (q === undefined) { q = P2.length / 3; seen.set(k, q); P2.push(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]); U2.push(tex[i * 2], tex[i * 2 + 1]); if (s.sh) S2.push(s.sh[i]); } at[i] = q;
     }
     const I2 = [], N2 = [], once = new Set();
     for (let i = 0; i + 2 < idx.length; i += 3) {
@@ -79,7 +80,7 @@ export function makeCpuRenderer(canvas, scene, camera) {
       const nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx, l = Math.hypot(nx, ny, nz); if (!l) continue;
       I2.push(a, c, d); N2.push(nx / l, ny / l, nz / l);
     }
-    return s.lod[level] = I2.length < idx.length * .85 ? { n: P2.length / 3, pos: Float32Array.from(P2), tex: Float32Array.from(U2), idx: Uint32Array.from(I2), nor: Float32Array.from(N2) } : s;
+    return s.lod[level] = I2.length < idx.length * .85 ? { n: P2.length / 3, pos: Float32Array.from(P2), tex: Float32Array.from(U2), sh: s.sh && Float32Array.from(S2), idx: Uint32Array.from(I2), nor: Float32Array.from(N2) } : s;
   }
 
   let W = 0, H = 0, image, out, depth, sky;
@@ -226,7 +227,7 @@ export function makeCpuRenderer(canvas, scene, camera) {
       cr = (hex >> 16) / 255; cg = (hex >> 8 & 255) / 255; cb = (hex & 255) / 255;
       cut = sheet ? 100 : T && T.alpha && m.alphaTest > 0 ? m.alphaTest * 255 : 0;
       blendMode = masking ? 4 : m.blending === THREE.AdditiveBlending ? 2 : (m.transparent || m.blending === THREE.CustomBlending) && (op < .99 || T?.alpha) ? 1 : 0;
-      const side = m.side, unlit = !!m.isMeshBasicMaterial, mp = sheet ? null : m.map;
+      const side = m.side, unlit = !!m.isMeshBasicMaterial, vc = m.vertexColors ? s.sh : null, mp = sheet ? null : m.map;
       const rx = mp ? mp.repeat.x : 1, ry = mp ? mp.repeat.y : 1, ox = mp ? mp.offset.x : 0, oy = mp ? mp.offset.y : 0;
       const range = sheet ? { start: 0, count: Infinity } : o.geometry.drawRange, from = Math.max(gr ? gr.start : 0, range.start), to = Math.min(idx.length, gr ? gr.start + gr.count : idx.length, range.start + range.count);
       for (let j = from; j + 2 < to; j += 3) {
@@ -235,7 +236,7 @@ export function makeCpuRenderer(canvas, scene, camera) {
         const ax = c[a3], ay = c[a3 + 1], aw = c[a3 + 2], bx = c[b3], by = c[b3 + 1], bw = c[b3 + 2], cx = c[c3], cy = c[c3 + 1], cw = c[c3 + 2];
         if (aw < NEAR && bw < NEAR && cw < NEAR) continue;
         if (ax < -aw && bx < -bw && cx < -cw || ax > aw && bx > bw && cx > cw || ay < -aw && by < -bw && cy < -cw || ay > aw && by > bw && cy > cw) continue;
-        const light = unlit ? 1 : clamp(.72 + .23 * (nor[j] * nyx + nor[j + 1] * nyy + nor[j + 2] * nyz) + .16 / (1 + Math.max(0, (aw + bw + cw) / 3) * .3), .45, 1.18) * bright;
+        const light = unlit ? 1 : clamp(.72 + .23 * (nor[j] * nyx + nor[j + 1] * nyy + nor[j + 2] * nyz) + .16 / (1 + Math.max(0, (aw + bw + cw) / 3) * .3), .45, 1.18) * bright * (vc ? (vc[ia] + vc[ib] + vc[ic]) / 3 : 1);
         const au = tex[ia * 2] * rx + ox, av = tex[ia * 2 + 1] * ry + oy, bu = tex[ib * 2] * rx + ox, bv = tex[ib * 2 + 1] * ry + oy, cu = tex[ic * 2] * rx + ox, cv = tex[ic * 2 + 1] * ry + oy;
         if (aw >= NEAR && bw >= NEAR && cw >= NEAR) { put(0, ax, ay, aw, au, av); put(1, bx, by, bw, bu, bv); put(2, cx, cy, cw, cu, cv); tri(0, 1, 2, light); continue; }
         // 카메라 바로 앞을 지나는 삼각형은 가까운 면에서 자른다
