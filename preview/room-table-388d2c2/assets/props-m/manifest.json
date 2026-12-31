@@ -1,0 +1,68 @@
+{
+ "old_sofa": {
+  "file": "old_sofa.glb"
+ },
+ "crt_tv": {
+  "file": "crt_tv.glb"
+ },
+ "onggi_jar": {
+  "file": "onggi_jar.glb"
+ },
+ "wall_clock": {
+  "file": "wall_clock.glb"
+ },
+ "electric_fan": {
+  "file": "electric_fan.glb"
+ },
+ "low_table": {
+  "file": "low_table.glb"
+ },
+ "sarang_desk": {
+  "file": "sarang_desk.glb"
+ },
+ "bookshelf": {
+  "file": "bookshelf.glb"
+ },
+ "hearth": {
+  "file": "hearth.glb"
+ },
+ "kitchen_cabinet": {
+  "file": "kitchen_cabinet.glb"
+ },
+ "rice_sack": {
+  "file": "rice_sack.glb"
+ },
+ "rice_chest": {
+  "file": "rice_chest.glb"
+ },
+ "old_crates": {
+  "file": "old_crates.glb"
+ },
+ "study_desk": {
+  "file": "study_desk.glb"
+ },
+ "study_chair": {
+  "file": "study_chair.glb"
+ },
+ "pump_organ": {
+  "file": "pump_organ.glb"
+ },
+ "gyeongdae": {
+  "file": "gyeongdae.glb"
+ },
+ "soban": {
+  "file": "soban.glb"
+ },
+ "moon_jar": {
+  "file": "moon_jar.glb"
+ },
+ "bedding_stack": {
+  "file": "bedding_stack.glb"
+ },
+ "oil_lamp": {
+  "file": "oil_lamp.glb"
+ },
+ "bandaji_static": {
+  "file": "bandaji.glb"
+ }
+}
