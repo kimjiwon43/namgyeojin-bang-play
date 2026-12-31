@@ -14,7 +14,12 @@ export const CPU = q.has('cpu') || (!q.has('full') && recall(() => sessionStorag
 // 자동 화질 단계: 0 은 원본 화질. 지난번에 많이 낮춰야 했던 PC 는 한 단계 위에서 다시 시작하고 가벼운 그림을 받는다.
 export const GFX_KEY = 'nb_gfx_level';
 export const START_LEVEL = q.has('full') || CPU ? 0 : Math.max(0, (+recall(() => localStorage, GFX_KEY) || 0) - 1);
-export const assetUrl = u => LITE || CPU || START_LEVEL >= 3 ? u.replace('assets/props/', 'assets/props-m/').replace('./tex/', './tex-m/') : u;
+// PC 3단계는 작은 배경 텍스처를 유지하되 GLB는 원본을 쓴다. 이 단계에서는
+// '높음'으로 전환해도 월드를 다시 로드하지 않으므로 경량 모델이 그대로 남기 때문이다.
+export const assetUrl = u => {
+  if (!LITE && !CPU && (START_LEVEL < 3 || (START_LEVEL === 3 && /\.glb(?:[?#]|$)/i.test(u)))) return u;
+  return u.replace('assets/props/', 'assets/props-m/').replace('./tex/', './tex-m/');
+};
 THREE.DefaultLoadingManager.setURLModifier(assetUrl);
 // 원래 조명은 게임 규칙이 값을 정하는 용도로만 두고, 실제 계산은 밝고 가까운 것만 옮겨 담은 조명 count 개가 한다
 export function lightPool(scene, camera, count) {

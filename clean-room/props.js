@@ -64,7 +64,7 @@ export async function loadProps(scene) {
   }));
   // 상 위의 찻잔·주전자·사발: 가구와 따로 움직이는 작은 물건
   { const rc = new THREE.Raycaster(), topY = (x, z, f) => { rc.set(new THREE.Vector3(x, 2.2, z), new THREE.Vector3(0, -1, 0)); const h = rc.intersectObject(f.group, true).find(q => !(q.object.material && q.object.material.visible === false)); return h ? h.point.y : f.size[1]; };
-    const put = (fid, kind, dx, dz) => { const f = W.furniture.find(q => q.id === fid); if (!f) return; const x = f.group.position.x + dx, z = f.group.position.z + dz; const p = W.addProp(kind, x, z, Math.random() * 6); p.mesh.position.y = topY(x, z, f); };
+    const put = (fid, kind, dx, dz) => { const f = W.furniture.find(q => q.id === fid); if (!f) return; const x = f.group.position.x + dx, z = f.group.position.z + dz; const p = W.addProp(kind, x, z, Math.random() * 6); p.tableId = fid; f.group.updateWorldMatrix(true, true); p.mesh.position.y = topY(x, z, f); };
     put('soban', 'cup', -.12, -.1); put('soban', 'cup', -.05, .17);
     put('table', 'cup', .0, .15); put('table', 'cup', .08, -.14); put('table', 'bowl', .3, .0);
     // 부엌: 아궁이 위 긴 시렁 선반 그릇·주전자, 부뚜막 옆 장작 더미, 소쿠리·바가지

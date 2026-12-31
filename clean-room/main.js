@@ -7,7 +7,7 @@ import { watchIcons, drawIcon } from './icons.js';
 
 import * as THREE from 'three';
 import { LANG, setLang } from './lang.js';
-import { playStoryIntro } from './storyintro.js?v=3';
+import { playStoryIntro } from './tea-intro.js?v=1';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
@@ -221,7 +221,7 @@ function setTool(id) {
 /* ============ 입력 / 플레이어 ============ */
 const ptr = { x: innerWidth / 2, y: innerHeight / 2, ndcX: 0, ndcY: 0, down: false, speed: 0 };
 const ray = new THREE.Raycaster();
-let tutDist = 0, tutLook = 0, tutClean = 0, mapOpen = false;
+let tutDist = 0, tutLook = 0, mapOpen = false;
 const SET = { vol: 1, sens: 1, q: 'auto' }; try { Object.assign(SET, JSON.parse(localStorage.getItem('nb_settings') || '{}')); } catch {}
 const saveSettings = () => { try { localStorage.setItem('nb_settings', JSON.stringify(SET)); } catch {} };
 let started = false, ended = false, modalOpen = false, yaw = 0, pitch = 0;
@@ -229,7 +229,14 @@ const player = new THREE.Vector3(-3.4, 1.5, 1.7);
 if (params.has('yaw')) yaw = +params.get('yaw');
 if (params.has('pitch')) pitch = +params.get('pitch');
 const keys = {};
+const compactTasks = matchMedia('(orientation: landscape) and (max-height: 610px)');
 function toggleTasks(force) {
+  if (mobile && compactTasks.matches && force === undefined) {
+    const open = document.body.classList.toggle('listOpen');
+    $('taskBtn').setAttribute('aria-expanded', String(open));
+    if (open) $('tasks').scrollTop = 0;
+    return;
+  }
   const off = force === undefined ? !$('tasks').classList.contains('off') : !force;
   $('tasks').classList.toggle('off', off); $('taskBtn').classList.toggle('dim', off);
   try { localStorage.setItem('nb_tasks_off', off ? '1' : '0'); } catch (e) {}
@@ -380,10 +387,13 @@ function surfaceDone(cl, p) {
   updateTasks(); if (!surfaceN++) stats.log('tutorial', { step: 'first_clean', result: 'done' });
   if (p) for (let k = 0; k < 34; k++) emit(p.x + rr(-.45, .45), Math.max(.05, p.y + rr(-.35, .45)), p.z + rr(-.45, .45), rr(-.1, .1), rr(.08, .34), rr(-.1, .1), rr(.9, 1.9), [1, .84, .5], .6);
   if (r.taskList.filter(t => t.done).length === before) { const f = PENTA[surfaceN % 5 + 2]; tone(f, .12, 1.4); setTimeout(() => tone(f * 1.5, .08, 1.6), 110); }
-  tip(`깨끗해졌다 · 이 방 ${Math.round(r.prog * 100)}%`, 2200); tutEvent('clean'); lastGain = performance.now();
+  const result = `깨끗해졌다 · 이 방 ${Math.round(r.prog * 100)}%`;
+  if (TUT[tutIdx]?.ev === 'clean' && !tutLock) tutEvent('clean', result);
+  else tip(result, 2200);
+  lastGain = performance.now();
 }
 function erase(cl, uv, eff, at) {
-  if (++tutClean > 260) tutEvent('clean');
+  // 길잡이는 누른 시간과 프레임 수가 아니라 surfaceDone에서만 청소 성공을 인정한다.
   const x = uv.x * cl.c.width, y = (1 - uv.y) * cl.c.height, r = cl.px * cl.brushM * (BR[tool] || 1), ctx = cl.ctx, GN = cl.GN;
   const a = Math.pow(eff, 1.3);
   ctx.globalCompositeOperation = 'destination-out'; ctx.lineCap = ctx.lineJoin = 'round';
@@ -958,7 +968,7 @@ function roomDone(r) {
   for (let k = 0; k < 120; k++) emit(rr(r.x0 + .4, r.x1 - .4), rr(.2, 2.1), rr(r.z0 + .4, r.z1 - .4), rr(-.06, .06), rr(.04, .2), rr(-.06, .06), rr(2, 4.5), [1, .82, .48], .5);
 }
 // 이 방에서 아직 남은 곳 가운데 가장 가까운 것 — 한참 진전이 없을 때 알려 준다
-function nextSpot(r) {
+function nextSpot(r, preferred) {
   const shut = id => W.containers.find(c => c.room === r && !c.open && (c.inner.includes(id) || c.items.some(i => i.id === id)));   // 아직 닫힌 가구 안에 있는 것은 그 가구를 가리킨다
   const list = [], add = (t, p, icon) => list.push({ t, icon, x: p.x, z: p.z, d: Math.hypot(p.x - player.x, p.z - player.z) });
   for (const t of r.taskList) {
@@ -970,9 +980,36 @@ function nextSpot(r) {
     else if (t.kind === 'bugs') W.bugs.filter(b => b.room === r && !b.minor && !b.disposed && (b.alive || b.needsDisposal)).forEach(b => add(t, b.mesh.position, b.alive ? (b.kind === 'roach' ? '🧴' : '🪰') : '🧻'));
     else if (t.kind === 'items') W.items.filter(i => i.room === r && i.req && !i.taken).forEach(i => { const box = shut(i.id); if (box || i.mesh.visible) add(t, (box ? box.pickRoots[0] : i.mesh).getWorldPosition(new THREE.Vector3()), box || i.cl.finished ? '🖐️' : '🧽'); });
   }
-  return list.sort((a, b) => a.d - b.d)[0];
+  list.sort((a, b) => a.d - b.d);
+  if (!preferred) return list[0];
+  const sameTool = list.filter(s => s.icon === preferred);
+  return sameTool.find(s => bearingTo(s.x, s.z) === '앞') || sameTool[0] || list[0];
+}
+const spotBtn = $('spotBtn');
+let seeking = false;
+function setSeeking(on) {
+  seeking = on;
+  spotAt = 0; spotText = '';
+  spotBtn.setAttribute('aria-pressed', String(on));
+  spotBtn.textContent = LANG === 'en' ? (on ? 'Hide hint' : 'Find spots') : LANG === 'zh' ? (on ? '关闭提示' : '找遗漏') : (on ? '힌트 닫기' : '남은 곳');
+}
+spotBtn.addEventListener('pointerdown', e => e.stopPropagation());
+spotBtn.addEventListener('click', e => {
+  e.stopPropagation();
+  if (started && !modalOpen && !ended && tutIdx < 0) setSeeking(!seeking);
+});
+function manualSpot(r) {
+  if (!spotAt || performance.now() - spotAt > 350) {
+    spotAt = performance.now();
+    const s = nextSpot(r, toolById(tool)?.icon);
+    const tr = x => window.__lang?.tr(x) || x;
+    spotText = s ? [s.t.name, bearingTo(s.x,s.z), TOOLS.find(o=>o.icon===s.icon)?.name || s.icon].map(tr).join(' · ')
+      : tr('청소 목록');
+  }
+  return spotText;
 }
 let lastGain = 0, spotAt = 0, spotText = '';
+setSeeking(false);
 function spotHint(r) {
   const now = performance.now(); if (now - lastGain < 16000 || r.isCourt) { spotAt = 0; return ''; }
   if (now - spotAt > 500) { spotAt = now; const s = nextSpot(r); spotText = s ? `남은 곳 — ${s.t.name} · ${bearingTo(s.x, s.z)} · ${s.icon}` : ''; }
@@ -1374,6 +1411,11 @@ function frame(now) {
   if (title) gTotal = 0;
   const pct = Math.round(gTotal * 100); $('pct').textContent = pct + '%'; $('gauge').style.width = pct + '%';
   if (pct !== warmPct) { if (started && pct > warmPct) { const w = $('warm'); w.classList.remove('up'); void w.offsetWidth; w.classList.add('up'); } warmPct = pct; }
+  if (mobile && compactTasks.matches) {
+    const summary = $('taskSummary'), open = document.body.classList.contains('listOpen');
+    const label = r.name + ' · ' + Math.round(r.prog * 100) + '% ' + (open ? '▴' : '▾');
+    if (summary.textContent !== label) summary.textContent = label;
+  }
   updatePulse(r); if (mapOpen) drawMap();
   if (lockedView() && !canLook()) releaseView();
   introShot?.(camera); if (title && !introShot) titleShot(camera);
@@ -1385,12 +1427,17 @@ function frame(now) {
 }
 function updatePulse(r) {
   const el = $('pulse'); let t = '';
+  const unavailable = !started || ended || modalOpen || tutIdx >= 0 || r.complete || r.isCourt;
+  if (spotBtn.hidden !== unavailable) spotBtn.hidden = unavailable;
+  if (seeking && unavailable) setSeeking(false);
   if (started && !ended && !modalOpen) {
-    if (r.complete && !r.memoryTaken) {
+    if (seeking) t = manualSpot(r);
+    else if (r.complete && !r.memoryTaken) {
       const m = r.memory;
       t = m ? `기억 조각 — ${m.place} · ${bearingTo(m.mesh.position.x, m.mesh.position.z)} · 손(1)으로 집기` : '기억 조각을 손(1)으로 집어 보세요';
     }
-    else if (!r.complete && r.prog < .02 && started && r.door && !r.door.open) t = '어느 방부터 닦을지는 마음대로 — 장지문을 손(1)으로 열고 닫을 수 있어요 · 배치도(M)로 집 전체를 보세요';
+    else if (!r.complete && r.prog < .02 && started && r.door && !r.door.open && (!mobile || performance.now() - lastGain < 9000))
+      t = mobile ? (LANG === 'en' ? 'Tap the room name for tasks. Use the hand to open doors.' : LANG === 'zh' ? '轻点房间名查看任务，用手打开门。' : '방 이름을 눌러 청소 목록을 열어요. 문은 손으로 열어요.') : '어느 방부터 닦을지는 마음대로 — 장지문을 손(1)으로 열고 닫을 수 있어요 · 배치도(M)로 집 전체를 보세요';
     else if (!r.complete && spotHint(r)) t = spotText;
     else if (r.id === 'geonneon' && r.memoryTaken && !r.openTarget) t = '창호를 손(1)으로 열어 새벽 바람을 들이세요';
     else if (W.bulbCrate?.revealed && !W.bulbCrate.taken) t = '전구 상자를 손(1)으로 챙기세요';
@@ -1478,8 +1525,13 @@ function titleEnd() {
 function playIntro(done) {
   initAudio(); ac && ac.resume(); loadSfx();
   filmOpen = true;
+  const fov=camera.fov;
   return playStoryIntro({
+    scene, audio:{pluck,playSfx},
+    setShot(draw){introShot=draw;},
     onDone: skipped => {
+      introShot=null;
+      camera.fov=fov; camera.updateProjectionMatrix();
       if (done) stats.log('tutorial', { step: 'intro', result: skipped ? 'skip' : 'done' });
       filmOpen = false;
       if (!done) return; // 설정에서 다시 볼 때는 위치 유지
@@ -1555,7 +1607,13 @@ function begin(opts = {}) {
   if (params.has('demo')) { runDemo(() => { location.href = location.pathname + '?autostart=1&nointro'; }); return; }
   if (isContinue) { enterGame(true); return; }
   // 새 게임은 귀향 영상 뒤 안방에서 시작한다.
-  playIntro(enterGame);
+  let skipIntro=false;
+  try { skipIntro=localStorage.getItem('nb_hideTeaIntro')==='1'; } catch {}
+  if (skipIntro) {
+    const [x,z]=blocked(-3,.5)?freeSpot(W.rooms[0]):[-3,.5];
+    player.set(x,1.5,z); yaw=0; pitch=innerHeight<560?-.24:-.13;
+    enterGame();
+  } else playIntro(enterGame);
 }
 const previewIntro = params.has('previewIntro');
 // 저장이 있을 때는 바탕을 눌러도 아무 일도 없다. '처음부터'는 한 번 더 물어보고 저장을 지운다.
@@ -1563,7 +1621,7 @@ let resumable = false, onFresh = () => {}, askNew = 0;
 const goPlay = $('goPlay');
 function drawStart(info) {
   resumable = !!info; $('goContinue').style.display = info ? '' : 'none'; $('start').classList.toggle('saved', !!info);
-  goPlay.disabled = false; askNew = 0; goPlay.classList.toggle('first', !info); goPlay.textContent = previewIntro ? '인트로 감상' : info ? '처음부터 다시' : '플레이';
+  goPlay.disabled = false; askNew = 0; goPlay.classList.toggle('first', !info); goPlay.textContent = previewIntro ? '인트로 감상' : info ? '처음부터 다시' : (LANG==='ko'?'시작하기':'플레이');
   const el = $('saveInfo'); el.replaceChildren(); el.hidden = !info;
   if (info) for (const s of info) { const x = document.createElement('span'); x.textContent = s; el.append(x); }
   if (document.activeElement === document.body) (info ? $('goContinue') : goPlay).focus({ preventScroll: true });
@@ -1672,13 +1730,23 @@ if (LITE) {   // 폰·패드에는 글쇠가 없으니 화면 단추 기준으�
 let tutIdx = -1, tutLock = false;
 const tutEl = $('tut');
 let tutShown = -2;
-function tutRender() {
+function tutRender(result = '') {
   const open = tutIdx >= 0; document.body.classList.toggle('tutOn', open);
   if (!open) { tutEl.classList.remove('show'); tutShown = -2; return; }
   const draw = () => {
     const done = tutIdx >= TUT.length, st = TUT[tutIdx], n = TUT.length;
+    tutEl.classList.toggle('firstWipe', mobile && st?.ev === 'clean');
     tutEl.classList.add('show');
     tutEl.innerHTML = `<div class="seal">길</div><div class="tb"><h4>${done ? '이제 혼자서도 괜찮아요' : st.t}</h4><p>${done ? '왼쪽 청소 목록을 따라 방을 정리하면 기억 조각이 나타나요. 광에서 전구를 찾아 방마다 달면 집이 깨어납니다.' : st.d}</p><div class="bt"><button id="tutRe">처음부터 (H)</button><div class="nav"><button id="tutPrev"${tutIdx <= 0 ? ' disabled' : ''}>이전</button><span class="cnt">${done ? n : tutIdx + 1}/${n}</span><button id="tutNext"${done ? ' disabled' : ''}>다음</button><button id="tutSkip">${done ? '닫기' : '건너뛰기'}</button><kbd>H</kbd></div></div></div>`;
+    if (result && st?.ev === 'look') {
+      const badge = document.createElement('span');
+      badge.className = 'cleanResult';
+      badge.textContent = result;
+      const heading = tutEl.querySelector('h4');
+      heading.prepend(badge, '  →  ');
+      heading.setAttribute('role', 'status');
+      tutEl.querySelector('.seal').textContent = '✓';
+    }
     $('tutSkip').onclick = e => { e.stopPropagation(); tutStop(); };
     $('tutRe').onclick = e => { e.stopPropagation(); tutStart(); };
     $('tutPrev').onclick = e => { e.stopPropagation(); tutStep(-1); };
@@ -1688,14 +1756,14 @@ function tutRender() {
   if (tutShown !== -2 && tutShown !== tutIdx) { tutEl.classList.add('fade'); setTimeout(() => { draw(); tutEl.classList.remove('fade'); }, 150); } else draw();
   tutShown = tutIdx;
 }
-function tutStep(d) { if (tutIdx < 0 || tutLock) return; const n = Math.max(0, Math.min(TUT.length - 1, tutIdx + d)); if (n === tutIdx) return; tutIdx = n; tutDist = tutLook = tutClean = 0; tutRender(); }
+function tutStep(d) { if (tutIdx < 0 || tutLock) return; const n = Math.max(0, Math.min(TUT.length - 1, tutIdx + d)); if (n === tutIdx) return; tutIdx = n; tutDist = tutLook = 0; tutRender(); }
 function tutToggle() { if (tutIdx >= 0) tutStop(); else tutStart(); }
-function tutStart() { if (started && tool === 'hand') setTool('duster'); tutIdx = 0; tutDist = tutLook = tutClean = 0; tutLock = false; tutRender(); }
+function tutStart() { if (started && tool === 'hand') setTool('duster'); tutIdx = 0; tutDist = tutLook = 0; tutLock = false; tutRender(); }
 function tutStop() { stats.guide(tutIdx >= TUT.length ? 'done' : 'skip'); tutIdx = -1; tutRender(); try { localStorage.setItem('nb_tut', 'done'); } catch {} }
-function tutEvent(name) {
+function tutEvent(name, result = '') {
   if (tutIdx < 0 || tutIdx >= TUT.length || tutLock || TUT[tutIdx].ev !== name) return;
   tutLock = true; tutEl.classList.add('ok'); chime(740); stats.log('tutorial', { step: name, result: 'done' });
-  setTimeout(() => { tutIdx++; tutLock = false; tutEl.classList.remove('ok'); tutDist = tutLook = tutClean = 0; tutRender(); if (tutIdx >= TUT.length) setTimeout(() => { if (tutIdx >= TUT.length) tutStop(); }, 9000); }, 900);
+  setTimeout(() => { tutIdx++; tutLock = false; tutEl.classList.remove('ok'); tutDist = tutLook = 0; tutRender(result); if (tutIdx >= TUT.length) setTimeout(() => { if (tutIdx >= TUT.length) tutStop(); }, 9000); }, 900);
 }
 $('tutBtn').addEventListener('click', e => { e.stopPropagation(); if (started) tutStart(); });
 $('tutBtn').addEventListener('pointerdown', e => e.stopPropagation());
@@ -1781,7 +1849,8 @@ if (params.has('lights')) window.__game.setLights(true);
     renderer.setPixelRatio(q.pr); resize(); gtao.enabled = q.ao; bloom.enabled = q.bloom; W.reflOff = !q.refl;
   }
   const qEl = $('setQual');
-  qEl.value = SET.q; qEl.addEventListener('change', () => { SET.q = qEl.value; saveSettings(); try { localStorage.removeItem(GFX_KEY); } catch {} if (PERF.level >= 4 && !LITE) { location.reload(); return; }   // 조명까지 줄인 뒤에는 처음부터 다시 켜야 원본 화질이 온전히 돌아온다
+  if (!renderer) qEl.disabled=true;
+  qEl.value = renderer ? SET.q : 'auto'; qEl.addEventListener('change', () => { SET.q = qEl.value; saveSettings(); try { localStorage.removeItem(GFX_KEY); } catch {} if (PERF.level >= 4 && !LITE) { location.reload(); return; }   // 조명까지 줄인 뒤에는 처음부터 다시 켜야 원본 화질이 온전히 돌아온다
     PERF.level = 0; PERF.from = 0; if (SET.q === 'auto') { renderer.setPixelRatio(Math.min(devicePixelRatio, mobile ? 1 : 2)); resize(); W.reflOff = LITE; } applyQuality(); saveSettings(); });
   applyQuality();
   volEl.value = SET.vol; sensEl.value = SET.sens; $('setVolV').textContent = Math.round(SET.vol * 100); $('setSensV').textContent = SET.sens.toFixed(1);
@@ -1835,9 +1904,14 @@ if (params.has('lights')) window.__game.setLights(true);
       const f = W.furniture[e.i]; if (!f) continue;
       const dx = e.x - f.group.position.x, dz = e.z - f.group.position.z;
       f.group.position.x = e.x; f.group.position.z = e.z; f.group.rotation.y = e.y; f.hw = e.hw; f.hd = e.hd;
+      if (f.col) Object.assign(f.col, { x0: e.x - f.hw, x1: e.x + f.hw, z0: e.z - f.hd, z1: e.z + f.hd });
       if (f.ao) f.ao.position.set(e.x, .011, e.z);
       f.moved = true; f.room.moved++; if (f.under) { f.under.hidden = false; f.under.mesh.visible = true; }
-      void dx; void dz;
+      // 이어하기 전에 생성된 찻잔·그릇만 상과 함께 이동. 늦게 로드되면 put에서 복원된 위치를 사용한다.
+      for (const p of W.props) if (p.tableId === f.id) {
+        p.mesh.position.x += dx;
+        p.mesh.position.z += dz;
+      }
     }
     for (const i of q.cont || []) { const c = W.containers[i]; if (c && !c.open) openContainer(c); }
     for (const i of q.bugs || []) { const b = W.bugs[i]; if (b) { b.alive = false; b.disposed = true; b.mesh.visible = false; } }

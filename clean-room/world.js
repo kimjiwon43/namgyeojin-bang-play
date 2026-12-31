@@ -1006,10 +1006,13 @@ float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i
     { kind: 'custom', id: 'mirror', group: 'mirror', type: 'glass', w: .3, h: .28, pos: [0, .5, -.06], tone: '120,125,115', brush: .07, sc: 260 },
     { kind: 'top', id: 'vanityTop', group: 'mirror', type: 'wood', y: .34, brush: .09 }] });
   addFurniture(A, { id: 'soban', name: '소반', kind: 'soban', size: [.71, .46, .71], x: -2.6, z: .7, movable: true, glb: 'soban', overlays: [{ kind: 'top', id: 'sobanTop', group: 'soban', type: 'wood', circle: true, y: .31, brush: .09 }] });
-  addFurniture(A, { id: 'bandaji', name: '반닫이', kind: 'bandaji', size: [.95, .6, .5], x: -4.6, z: 2.2, ry: PI, movable: true, glb: 'bandaji', overlays: [{ kind: 'top', id: 'bandajiTop', group: 'soban', type: 'wood', brush: .1 }] });
+  const chest = addFurniture(A, { id: 'bandaji', name: '반닫이', kind: 'bandaji', size: [.95, .6, .5], x: -4.6, z: 2.2, ry: PI, movable: true, glb: 'bandaji', overlays: [{ kind: 'top', id: 'bandajiTop', group: 'soban', type: 'wood', brush: .1 }] });
   addFurniture(A, { id: 'bedding', name: '이불', kind: 'bedding', size: [.68, .57, .6], x: -2.2, z: 2.1, ry: PI, movable: true, glb: 'bedding_stack', overlays: [{ kind: 'top', id: 'beddingTop', group: 'soban', type: 'cloth', brush: .12 }] });
   addFurniture(A, { id: 'jar', name: '달항아리', kind: 'moon_jar', size: [.5, .5, .5], x: -1.0, z: 2.0, movable: true, glb: 'moon_jar' });
-  addFurniture(A, { id: 'lamp', name: '호롱', kind: 'lamp', size: [.16, .38, .16], x: -4.8, y: .6, z: 2.2, wall: true, glb: 'oil_lamp' });
+  const lamp = addFurniture(A, { id: 'lamp', name: '호롱', kind: 'lamp', size: [.16, .38, .16], x: -4.8, y: .6, z: 2.2, wall: true, glb: 'oil_lamp' });
+  // 반닫이 위의 고정 장식. GLB 교체·이동·회전·저장 복원 때도 같은 상판을 따른다.
+  lamp.group.userData.keep = true;
+  chest.group.attach(lamp.group);
   addClean({ id: 'photo', room: A, group: 'photo', w: .72, h: .54, pos: [-3.3, 1.5, 2.447], rot: [0, PI, 0], type: 'glass', brush: .07, tone: '120,125,115', sc: 260 });
   { // 액자: 뒤판 → 사진 → 유리 → (먼지) 순으로 앞쪽으로 겹치고, 테두리는 네 조각이라 사진이 가려지지 않는다
     const back = box(.84, .66, .01, m.dark, -3.3, 1.17, 2.495, { cast: false });

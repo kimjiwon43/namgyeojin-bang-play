@@ -81,11 +81,11 @@
   #roomname{left:50%;top:34%;transform:translate(-50%,0);font-size:38px;font-weight:900;letter-spacing:.2em;opacity:0;transition:opacity 1.2s;text-align:center}
   #roomname.show{opacity:.95}
   #roomname small{display:block;font-size:13px;letter-spacing:.3em;color:var(--gold);font-weight:400;margin-top:6px}
-  /* 시작 화면: 불러오는 동안과 CPU 기기에서는 표지 그림, 준비되면(.live) 뒤에 진짜 방이 보인다 */
+  /* 시작 화면: 준비 후에도 같은 표지 유지 */
   #start{position:fixed;inset:0;z-index:20;isolation:isolate;overflow:auto;display:flex;align-items:center;transition:opacity .7s;background:none;word-break:keep-all}
   #start::before,#start::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none}
-  #start::before{background:#0b0806 url(./cover.jpg) 68% center/cover;transition:opacity 1.6s}
-  #start.live::before{opacity:0}
+  #start::before{background:#0b0806 url(./cover-v2.jpg) center 48%/cover}
+  #start.live::before{opacity:1}
   #start::after{background:linear-gradient(90deg,rgba(8,5,3,.9),rgba(8,5,3,.68) 34%,rgba(8,5,3,.12) 66%,rgba(8,5,3,.2))}
   #start .panel{width:min(540px,100%);padding:28px 24px 28px clamp(24px,6vw,92px);margin:auto 0;text-shadow:0 2px 14px #000}
   #start .kick{letter-spacing:.3em;color:var(--gold);font-size:12.5px}
@@ -189,6 +189,7 @@
   #tut button:disabled{color:#5c5246;cursor:default;text-decoration:none}
   #tut kbd{font-family:ui-monospace,Consolas,"SF Mono",monospace;font-size:11px;line-height:1;padding:2px 5px;border:1px solid #6e5f4b;border-radius:0;color:#cfc5b8;background:none;margin:0 1px}
   #tut .cnt{color:#8f8473;font-variant-numeric:tabular-nums}
+  #tut .cleanResult{color:#d2e6aa;font-weight:600}
   #tut.ok{border-color:#8a9a62}
   #tut.ok .seal{background:#5d7a3f}
   body.tutOn #tip{bottom:188px}
@@ -285,6 +286,20 @@ body:has(#touchPads) #tut{width:calc(100vw - 232px);max-height:46dvh;overflow:au
  body:has(#touchPads) #tasks{top:145px;max-width:48vw;max-height:23dvh}
  body:has(#touchPads) #topBtns{display:flex;flex-wrap:wrap;max-width:94vw}
 }
+/* 가로형 터치 화면의 첫 창호지와 시점 패드 사이에 안내를 둔다. */
+@media (min-width:800px) and (min-height:375px) and (max-height:560px) and (min-aspect-ratio:2/1){
+ body:has(#touchPads) #tut.firstWipe{
+  left:63vw;right:max(124px,env(safe-area-inset-right));top:max(102px,env(safe-area-inset-top));bottom:auto;
+  width:auto;max-width:230px;transform:none;max-height:calc(100dvh - 184px);padding:11px 13px;align-items:flex-start
+ }
+ #tut.firstWipe .seal{display:none}
+ #tut.firstWipe .tb{padding:0}
+ #tut.firstWipe h4{font-size:15px;margin-bottom:5px;color:#ffe1aa}
+ #tut.firstWipe p{font-size:13px;line-height:1.45;word-break:keep-all}
+ #tut.firstWipe .bt{position:static;transform:none;margin-top:6px}
+ #tut.firstWipe .nav{width:100%;justify-content:space-between}
+ #tut.firstWipe #tutSkip{min-height:44px;padding:0 10px;border:1px solid #887353;border-radius:6px}
+}
 body:has(#touchPads) #tools{max-width:116vw;overflow-x:auto;justify-content:flex-start}
 @media(min-height:601px){body:has(#touchPads) #tasks{top:96px}}
 @media(max-width:760px) and (orientation:portrait){
@@ -299,7 +314,77 @@ body:has(#touchPads) #tools{max-width:116vw;overflow-x:auto;justify-content:flex
  body:has(#touchPads) #bag{top:140px}
  body:has(#touchPads) #tasks{top:188px}
 }
-</style></head>
+</style><style>
+@font-face{font-family:RoomTitle;src:url("./type/GowunBatang-Regular.ttf");font-display:swap}
+#start::after{background:linear-gradient(90deg,#100c0b99,transparent 55%),linear-gradient(0deg,#09090bb8,transparent 57%)}
+#start .panel{padding-left:7vw;width:min(580px,100%);text-shadow:0 2px 12px #070b0f}
+#start .kick{display:flex;align-items:center;gap:14px;color:#d4b88b;letter-spacing:.26em;font-size:12px}
+#start .kick:before{content:"";width:31px;height:1px;background:currentColor}
+#start h2{font-family:RoomTitle,"AppleMyungjo","Batang",serif;font-weight:400;color:#fff4da;letter-spacing:.065em;margin:20px 0 18px;font-size:clamp(44px,6vw,86px)}
+#start .pitch{font-size:16px;line-height:1.8;color:#f0e4ce;font-weight:500;max-width:37ch}
+#start .pro{display:none}
+#start .acts{gap:12px;align-items:center;margin-top:32px}
+#start .go{min-height:48px;border-radius:5px;font-size:15px;font-weight:500;box-shadow:none;border:1px solid #e2ceac59;background:#15202ac4;color:#efe3cf;padding:0 21px}
+#start .go.first:enabled{background:#e7cba0;border:1px solid #f4e1bf;min-width:174px;color:#25201a;font-size:17px;font-weight:650;box-shadow:0 5px 22px #0003}
+#start .go.first:enabled:after{content:"→";margin-left:26px}
+#start .go:hover{border-color:#fff2d0;filter:brightness(1.08)}
+#start .go.ask{color:#ffccac;background:#43261c}
+#tut p{font-size:14.5px;line-height:1.55;color:#f7eddc}
+@media(max-height:560px){#start h2{margin:10px 0;font-size:42px}#start .acts{margin-top:14px}#tut p{font-size:13px}}
+</style><style>
+#topBtns #spotBtn{width:auto;padding:0 12px;border-radius:24px;font:600 13px var(--font-ui);color:#ffe4af}
+#topBtns #spotBtn[aria-pressed=true]{background:#f3d397;color:#281d11}
+body.tutOn #topBtns #spotBtn,#topBtns #spotBtn[hidden]{display:none}
+</style>
+<style>
+#taskSummary{display:none}
+#title h1{font:400 26px/1.2 RoomTitle,serif;letter-spacing:.05em;color:#fff2d7}
+body:not(:has(#touchPads)) #tasks{bottom:150px;max-height:calc(100dvh - 252px);padding:12px 22px;gap:5px;overflow-y:auto;pointer-events:auto;scrollbar-width:thin}
+body:not(:has(#touchPads)) #tasks .t{flex-shrink:0}
+body:not(:has(#touchPads)) #tasks .rn{color:#f5d392;font:600 17px RoomTitle,serif}
+@media(orientation:landscape) and (max-height:610px){
+ body:has(#touchPads){--l:max(16px,env(safe-area-inset-left));--r:max(16px,env(safe-area-inset-right));--b:env(safe-area-inset-bottom,0px)}
+ body:has(#touchPads) #title{left:var(--l);top:13px}
+ body:has(#touchPads) #title h1{font-size:22px}
+ body:has(#touchPads) #warm{right:var(--r);top:10px;width:clamp(150px,24vw,232px)}
+ body:has(#touchPads) #warm .pct{font-size:21px}
+ body:has(#touchPads) #topBtns{right:var(--r);top:54px;gap:6px}
+ body:has(#touchPads) #topBtns button{min-width:44px;height:44px}
+ body:has(#touchPads) #topBtns #taskBtn{position:fixed;left:var(--l);top:53px;border-radius:13px;font-size:0;width:auto;padding:0 13px;opacity:1;background:#1c1611eb}
+ #taskSummary{display:block;color:#f4d198;font:600 14px var(--font-ui)}
+ #taskBtn em,body.tutOn:has(#touchPads) #topBtns #taskBtn,body:has(#touchPads):not(.listOpen) #tasks{display:none}
+ body.listOpen:has(#touchPads) #tasks{display:flex;top:102px;left:var(--l);width:232px;max-width:28vw;max-height:calc(100dvh - 185px - var(--b));padding:12px;background:#17130ef5;border:1px solid #756041;border-radius:14px;z-index:13}
+ #tasks .t{flex-shrink:0}
+ body.listOpen:not(.tutOn) :is(#basinBtn,#touchPads button:first-child){visibility:hidden}
+ body:has(#touchPads) #pulse{top:10px;max-width:41vw;line-height:1.4;font-size:12px;pointer-events:none}
+ body:has(#touchPads) #bag{top:99px;right:var(--r);padding:4px 0 4px 15px}
+ body:has(#touchPads) #tools{bottom:calc(7px + var(--b))}
+ #touchPads button{right:var(--r);bottom:calc(76px + var(--b))}
+ #touchPads button:first-child{left:var(--l)}
+ #touchPads button:last-child{bottom:calc(188px + var(--b));height:44px}
+ body:has(#touchPads:not([hidden])) #basinBtn{left:var(--l);bottom:calc(188px + var(--b));min-height:44px}
+}
+</style>
+<style>
+#start .panel{margin:auto 0 7vh;padding:28px 22px 22px 7vw}
+#start .kick{color:#efd09b;font-weight:600}
+#start h2{line-height:1.18;letter-spacing:.04em;margin:13px 0 15px}
+#start .pitch{max-width:29ch;text-wrap:balance;color:#f5e9d8}
+#start .go{min-height:52px;border-radius:7px;background:#231b18cc}
+#start .go.first:enabled{background:#efd2a1;min-width:190px}
+#start .go.first:enabled:after{margin-left:34px}
+@media(orientation:portrait){
+ #start::before{background-position:60% center}
+ #start::after{background:linear-gradient(0deg,#0e0a0afa 4%,#100e0edb 32%,transparent 70%)}
+ #start .panel{margin:auto 0 max(6vh,env(safe-area-inset-bottom));padding:24px 7vw}
+ #start h2{font-size:clamp(42px,13vw,66px)}
+ #start .acts{margin-top:22px;gap:9px}
+ #start .go{width:100%}
+ #start .credit{font-size:9px}
+}
+@media(max-height:560px){#start .panel{margin:auto 0}}
+</style>
+</head>
 <body class="titleMode">
 <canvas id="c"></canvas>
 <div id="vig"></div>
@@ -308,8 +393,9 @@ body:has(#touchPads) #tools{max-width:116vw;overflow-x:auto;justify-content:flex
 <div class="hud" id="title"><div class="k">한국 옛집 기억 정리</div><h1 class="serif">남겨진 방</h1><small>WASD 걷기 · 클릭 후 마우스로 둘러보기 · V 자유 커서 / Esc 커서 해제 · 1~9 도구 선택</small></div>
 <div class="hud" id="warm"><div class="row"><span>집의 온기</span><span class="pct serif" id="pct">0%</span></div><div class="gauge"><i id="gauge"></i></div></div>
 <div id="topBtns">
+  <button id="spotBtn" type="button" aria-pressed="false"></button>
   <button id="mapBtn" type="button" aria-label="배치도">🗺<kbd>M</kbd><em>배치도</em></button>
-  <button id="taskBtn" type="button" aria-label="청소 목록">📋<kbd>L</kbd><em>청소 목록</em></button>
+  <button id="taskBtn" type="button" aria-label="청소 목록"><span id="taskSummary"></span>📋<kbd>L</kbd><em>청소 목록</em></button>
   <button id="tutBtn" type="button" aria-label="길잡이">❔<kbd>H</kbd><em>길잡이</em></button>
   <button id="setBtn" type="button" aria-label="설정">⚙<em>설정</em></button>
 </div>
@@ -372,7 +458,7 @@ body:has(#touchPads) #tools{max-width:116vw;overflow-x:auto;justify-content:flex
 </div></div>
 
 <script type="module">
-import('./main.js?v=start1').catch(error => {
+import('./main.js?v=tea2').catch(error => {
   console.error('게임 초기화 실패', error);
   const panel = document.createElement('div');
   panel.setAttribute('role', 'alert');
