@@ -66,6 +66,15 @@ function outsideLayer(id, name, mat, order, G) {
     const g = mesh.geometry; g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeBoundingSphere(); // 빈 모양일 때 잰 크기가 남아 있지 않게 다시 잰다
   });
 }
+// 같은 마당 흙을 창 아래 두 면에 같은 실제 간격으로 이어 깐다.
+let sillSoil;
+function sillGround(width, depth, rows = 1) {
+  const g = new THREE.PlaneGeometry(width, depth, 1, rows);
+  const { position, uv } = g.attributes;
+  for (let i = 0; i < uv.count; i++)
+    uv.setXY(i, position.getX(i) / 2.8, (position.getY(i) - depth / 2) / 2.8);
+  return g;
+}
 function panorama(r, def) {
   const side = def.winSide, alongX = side === 'north' || side === 'south', view = OUT_VIEW[def.id] ? def.id : 'anbang';
   // 스텐실: 이 방의 열린 창 구멍 안에만 창밖 풍경(파노라마 + 3D 근경·중경)이 보인다
@@ -107,10 +116,11 @@ function panorama(r, def) {
   });
 
   // 창 바로 밑, 렌더링이 비는 틈은 같은 흙색 바닥으로 메운다
-  const dirtMat = applyStencil(new THREE.MeshBasicMaterial({ fog: false, toneMapped: false, side: DS, depthFunc: THREE.AlwaysDepth, depthWrite: false })), dirt = new THREE.Color(0x4f4a4e);
-  { const o = new THREE.Mesh(new THREE.PlaneGeometry(qw + 12, 5), dirtMat); o.rotation.x = -Math.PI / 2; o.position.set(0, -.05, 2.5); o.renderOrder = 2.06; o.frustumCulled = false; G.add(o); }
-  { const g = new THREE.PlaneGeometry(qw + 12, 1.3, 1, 3), c = []; for (let i = 0; i < g.attributes.position.count; i++) c.push(1, 1, 1, g.attributes.position.getY(i) < -.4 ? 0 : 1); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 4));
-    r.dirtEdge = applyStencil(new THREE.MeshBasicMaterial({ fog: false, toneMapped: false, side: DS, ...BLEND, vertexColors: true, depthFunc: THREE.AlwaysDepth, depthWrite: false }));
+  const soil = sillSoil ||= fileTex('./tex/court_earth.jpg');
+  const dirtMat = applyStencil(new THREE.MeshBasicMaterial({ map: soil, fog: false, toneMapped: false, side: DS, depthFunc: THREE.AlwaysDepth, depthWrite: false })), dirt = new THREE.Color(0x888da6);
+  { const o = new THREE.Mesh(sillGround(qw + 12, 5), dirtMat); o.rotation.x = -Math.PI / 2; o.position.set(0, -.05, 2.5); o.renderOrder = 2.06; o.frustumCulled = false; G.add(o); }
+  { const g = sillGround(qw + 12, 1.3, 3), c = []; for (let i = 0; i < g.attributes.position.count; i++) c.push(1, 1, 1, g.attributes.position.getY(i) < -.4 ? 0 : 1); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 4));
+    r.dirtEdge = applyStencil(new THREE.MeshBasicMaterial({ map: soil, fog: false, toneMapped: false, side: DS, ...BLEND, vertexColors: true, depthFunc: THREE.AlwaysDepth, depthWrite: false }));
     const o = new THREE.Mesh(g, r.dirtEdge); o.rotation.x = -Math.PI / 2; o.position.set(0, -.03, .65); o.renderOrder = 2.3; o.frustumCulled = false; G.add(o); }
 
   // 2) 근경 건축 프레임: 실제 나무 질감(m.dark)의 한옥 처마·서까래·외부 창틀만 배치하고,

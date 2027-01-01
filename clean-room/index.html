@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="manifest" href="./app.webmanifest">
 <link rel="icon" type="image/png" href="./window192.png">
 <link rel="apple-touch-icon" href="./window192.png">
@@ -315,7 +315,12 @@ body:has(#touchPads) #tools{max-width:116vw;overflow-x:auto;justify-content:flex
  body:has(#touchPads) #tasks{top:188px}
 }
 </style><style>
-@font-face{font-family:RoomTitle;src:url("./type/GowunBatang-Regular.ttf");font-display:swap}
+@media(pointer:coarse){
+ @font-face{font-family:RoomTitle;src:url("./type/GowunBatang-Regular.woff") format("woff"),url("./type/GowunBatang-Regular.ttf");font-display:swap}
+}
+@media not all and (pointer:coarse){
+ @font-face{font-family:RoomTitle;src:url("./type/GowunBatang-Regular.ttf");font-display:swap}
+}
 #start::after{background:linear-gradient(90deg,#100c0b99,transparent 55%),linear-gradient(0deg,#09090bb8,transparent 57%)}
 #start .panel{padding-left:7vw;width:min(580px,100%);text-shadow:0 2px 12px #070b0f}
 #start .kick{display:flex;align-items:center;gap:14px;color:#d4b88b;letter-spacing:.26em;font-size:12px}
@@ -342,6 +347,10 @@ body.tutOn #topBtns #spotBtn,#topBtns #spotBtn[hidden]{display:none}
 body:not(:has(#touchPads)) #tasks{bottom:150px;max-height:calc(100dvh - 252px);padding:12px 22px;gap:5px;overflow-y:auto;pointer-events:auto;scrollbar-width:thin}
 body:not(:has(#touchPads)) #tasks .t{flex-shrink:0}
 body:not(:has(#touchPads)) #tasks .rn{color:#f5d392;font:600 17px RoomTitle,serif}
+@media(orientation:portrait) and (max-width:760px){
+ body:has(#touchPads):not(.listOpen) #tasks{display:none}
+ body.listOpen:has(#touchPads) #tasks{display:flex;background:#17130ee8}
+}
 @media(orientation:landscape) and (max-height:610px){
  body:has(#touchPads){--l:max(16px,env(safe-area-inset-left));--r:max(16px,env(safe-area-inset-right));--b:env(safe-area-inset-bottom,0px)}
  body:has(#touchPads) #title{left:var(--l);top:13px}
@@ -383,6 +392,21 @@ body:not(:has(#touchPads)) #tasks .rn{color:#f5d392;font:600 17px RoomTitle,seri
  #start .credit{font-size:9px}
 }
 @media(max-height:560px){#start .panel{margin:auto 0}}
+</style>
+<style>
+@media (any-pointer:coarse) {
+ #c{height:100dvh}
+ #tools,.tool,#topBtns,#basinBtn,#tut button,#start button,#storyIntro button,#setPanel button{touch-action:manipulation}
+ #setPanel select{font-size:16px}
+ body:has(#touchPads){--bar:env(safe-area-inset-top,0px);--b:env(safe-area-inset-bottom,0px)}
+}
+@media (any-pointer:coarse) and (orientation:portrait){
+ body:has(#touchPads) #tools{bottom:calc(8px + var(--b))}
+ #touchPads button{bottom:calc(76px + var(--b))}
+ #touchPads button:last-child,body:has(#touchPads:not([hidden])) #basinBtn{bottom:calc(188px + var(--b))}
+ body:has(#touchPads) #bag{top:calc(140px + var(--bar))}
+ body:has(#touchPads) #tasks{top:calc(188px + var(--bar))}
+}
 </style>
 </head>
 <body class="titleMode">

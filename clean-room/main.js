@@ -95,7 +95,14 @@ let cpuScale = 1, cpuMs = 0, cpuHold = 0;
 function cpuDraw(bright) {
   const t0 = performance.now(); cpuRender(bright); cpuMs += (performance.now() - t0 - cpuMs) * .12;
   if (++cpuHold < 25) return;
-  const next = cpuMs > 30 ? Math.max(.5, cpuScale * .85) : cpuMs < 15 ? Math.min(1, cpuScale * 1.1) : cpuScale;
+  // 터치 CPU 모드는 16.7ms 중 입력·합성 시간을 남기고, 충분히 여유가 생긴 뒤에만 복원한다.
+  let next = cpuScale;
+  if (cpuMs > 30) next = Math.max(.5, cpuScale * .85);
+  else if (mobile && started && !introShot && !filmOpen) {
+    if (cpuMs > 12 && cpuScale > .82) next = .82;
+    else if (cpuMs < 7) next = Math.min(1, cpuScale * 1.1);
+    else if (cpuMs < 15 && cpuScale < .82) next = Math.min(.82, cpuScale * 1.1);
+  } else if (cpuMs < 15) next = Math.min(1, cpuScale * 1.1);
   if (next !== cpuScale) { cpuScale = next; cpuHold = 0; resize(); }
 }
 function resize() {
@@ -108,7 +115,33 @@ function resize() {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(innerWidth, innerHeight); }
 }
-addEventListener('resize', resize);
+if (!mobile) addEventListener('resize', resize);
+else {
+  // 캔버스와 패드는 pointer 이벤트로 작동한다. 두 번째 탭의 브라우저 확대만 막는다.
+  let lastTap, pending = 0, settle, dpr = devicePixelRatio;
+  document.addEventListener('touchend', e => {
+    const t = e.changedTouches[0], now = performance.now();
+    if (!t || e.touches.length || !e.target.closest?.('#c,#touchPads button:not(:last-child)')) { lastTap = null; return; }
+    if (lastTap && now - lastTap.time < 360 && Math.hypot(t.clientX-lastTap.x,t.clientY-lastTap.y)<36 && e.cancelable) e.preventDefault();
+    lastTap = {time:now,x:t.clientX,y:t.clientY};
+  }, {passive:false});
+  function syncView() {
+    pending = 0;
+    if (!innerWidth || !innerHeight) return;
+    if (renderer && dpr !== devicePixelRatio) {
+      renderer.setPixelRatio(Math.min(renderer.getPixelRatio() / Math.min(1,dpr), 1, devicePixelRatio));
+      dpr = devicePixelRatio;
+    }
+    resize();
+  }
+  function schedule() {
+    if (!pending) pending = requestAnimationFrame(syncView);
+    clearTimeout(settle);
+    settle = setTimeout(syncView, 280);
+  }
+  for (const name of ['resize','orientationchange','pageshow']) addEventListener(name, schedule);
+  window.visualViewport?.addEventListener('resize', () => { if (Math.abs(visualViewport.scale-1)<.01) schedule(); });
+}
 if (renderer) {
 composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio(), { type: THREE.HalfFloatType, stencilBuffer: true, depthBuffer: true })); // 창밖 풍경을 창 구멍 안에만 그리기 위한 스텐실
 composer.addPass(new RenderPass(scene, camera));
@@ -229,7 +262,7 @@ const player = new THREE.Vector3(-3.4, 1.5, 1.7);
 if (params.has('yaw')) yaw = +params.get('yaw');
 if (params.has('pitch')) pitch = +params.get('pitch');
 const keys = {};
-const compactTasks = matchMedia('(orientation: landscape) and (max-height: 610px)');
+const compactTasks = matchMedia('(orientation: landscape) and (max-height: 610px), (orientation: portrait) and (max-width: 760px)');
 function toggleTasks(force) {
   if (mobile && compactTasks.matches && force === undefined) {
     const open = document.body.classList.toggle('listOpen');
